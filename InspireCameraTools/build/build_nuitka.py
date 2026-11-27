@@ -38,6 +38,7 @@ def main() -> int:
         "--assume-yes-for-downloads",
         "--enable-plugin=tk-inter",
         "--windows-console-mode=disable",
+        "--windows-uac-admin",  # 整个程序请求管理员权限
         "--windows-icon-from-ico=assets/app.ico",
         f"--include-data-dir=assets=assets",
         "--include-package=core",
@@ -64,6 +65,14 @@ def main() -> int:
         if os.path.isdir(target):
             shutil.rmtree(target, ignore_errors=True)
         os.replace(generated, target)
+    # 确保 UIA/Remoting 助手 exe+dll 随包（Nuitka 的 include-data-dir 有时不复制二进制）
+    bin_src = os.path.join(ROOT, "assets", "bin")
+    bin_dst = os.path.join(target, "assets", "bin")
+    os.makedirs(bin_dst, exist_ok=True)
+    for name in ("EasiCameraTrigger.exe", "EasiCameraRemotingProxy.dll"):
+        source = os.path.join(bin_src, name)
+        if os.path.isfile(source):
+            shutil.copy2(source, os.path.join(bin_dst, name))
     print("[nuitka] 完成：" + os.path.join(target, f"{APP_NAME}.exe"))
     return 0
 

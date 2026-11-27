@@ -59,8 +59,9 @@
 3. 若使用免安装目录版，运行 `InspireCameraTools\InspireCameraTools.exe`（同目录依赖文件必须保留）；
 4. 源码运行：`cd InspireCameraTools && python -m pip install -r requirements.txt && python main.py`。
 
-> 安装到 Program Files 时，应用配置/日志仍写入用户目录；打补丁等需要写 EasiCamera 目录的操作会按需提示
-> 以管理员身份重启（不要求常驻管理员，避免开机自启弹 UAC）。
+> 主程序整体请求管理员权限（UAC 一次），便于直接修改 Program Files 下的 EasiCamera；
+> 配置/日志仍写入用户目录。管理员模式的开机自启使用最高权限计划任务（登录时不弹 UAC），
+> 旧版 HKCU Run 自启会被自动清理。
 
 ## 打包
 

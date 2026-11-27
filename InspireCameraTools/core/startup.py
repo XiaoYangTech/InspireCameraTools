@@ -1,13 +1,17 @@
 """开机自启与后台模式支持。
 
-自启实现：写入 HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run，
-值为「可执行文件路径 + --background 参数」。HKCU 写入无需管理员权限。
-仅在用户主动打开「一键相机 → 开机自启」时才写注册表；读取接口只读。
+主程序默认请求管理员权限（UAC）。如果仍用 HKCU\\...\\Run 自启，登录时 Windows 无法
+自动提权，会弹 UAC 或直接不启动，因此管理员模式下改用「登录时运行、最高权限」的计划任务
+（schtasks /SC ONLOGON /RL HIGHEST），实现无 UAC 提示的后台自启；
+非管理员模式（源码运行等）才回退到 HKCU Run。
+
+仅在用户主动打开「一键相机 → 开机自启」时才写计划任务/注册表；读取接口只读。
 """
 
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -18,6 +22,7 @@ except ImportError:  # pragma: no cover - 仅非 Windows
 
 RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 VALUE_NAME = "InspireCameraTools"
+TASK_NAME = "InspireCameraTools_AutoStart"
 BACKGROUND_FLAG = "--background"
 
 #: 记录最近一次自启命令，便于设置页展示（不持久化）
@@ -56,8 +61,45 @@ def get_autostart_command() -> str:
     return " ".join(parts)
 
 
-def is_autostart_enabled() -> bool:
-    """读取注册表判断是否已设置开机自启。"""
+def _no_window() -> int:
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _schtasks(args: list[str], timeout: float = 20.0) -> tuple[int, str]:
+    """调用 schtasks，返回 (退出码, 输出)；失败不抛异常。"""
+    try:
+        completed = subprocess.run(
+            ["schtasks", *args],
+            capture_output=True,
+            text=True,
+            encoding="gbk",
+            errors="ignore",
+            timeout=timeout,
+            creationflags=_no_window(),
+        )
+        output = ((completed.stdout or "") + (completed.stderr or "")).strip()
+        return int(completed.returncode), output
+    except Exception as exc:  # noqa: BLE001
+        return 1, str(exc)
+
+
+def _is_admin() -> bool:
+    try:
+        from . import privilege
+
+        return bool(privilege.is_admin())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _task_exists() -> bool:
+    if not is_supported():
+        return False
+    code, _ = _schtasks(["/Query", "/TN", TASK_NAME])
+    return code == 0
+
+
+def _run_value_exists() -> bool:
     if not is_supported():
         return False
     try:
@@ -71,43 +113,96 @@ def is_autostart_enabled() -> bool:
         return False
 
 
-def set_autostart(enabled: bool) -> tuple[bool, str]:
-    """开启/关闭开机自启，返回 (是否成功, 提示信息)。"""
-    global _last_command
+def _delete_run_value() -> None:
     if not is_supported():
-        return False, "当前系统不支持注册表自启（仅限 Windows）"
-    command = get_autostart_command()
+        return
     try:
-        with winreg.CreateKeyEx(  # type: ignore[union-attr]
-            winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
-        ) as key:
-            if enabled:
-                winreg.SetValueEx(key, VALUE_NAME, 0, winreg.REG_SZ, command)  # type: ignore[union-attr]
-                _last_command = command
-                return True, "已开启开机自启（后台模式启动）"
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:  # type: ignore[union-attr]
             try:
                 winreg.DeleteValue(key, VALUE_NAME)  # type: ignore[union-attr]
             except FileNotFoundError:
                 pass
-            _last_command = ""
-            return True, "已关闭开机自启"
-    except OSError as exc:
-        return False, f"写入开机自启失败：{exc}"
+    except OSError:
+        pass
+
+
+def _write_run_value(command: str) -> bool:
+    if not is_supported():
+        return False
+    try:
+        with winreg.CreateKeyEx(  # type: ignore[union-attr]
+            winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE
+        ) as key:
+            winreg.SetValueEx(key, VALUE_NAME, 0, winreg.REG_SZ, command)  # type: ignore[union-attr]
+        return True
+    except OSError:
+        return False
+
+
+def is_autostart_enabled() -> bool:
+    """已设置开机自启（计划任务或旧版 HKCU Run）时返回 True。"""
+    if not is_supported():
+        return False
+    return _task_exists() or _run_value_exists()
+
+
+def set_autostart(enabled: bool) -> tuple[bool, str]:
+    """开启/关闭开机自启，返回 (是否成功, 提示信息)。
+
+    管理员模式优先使用「登录计划任务 + 最高权限」，避免登录时 UAC；
+    非管理员模式回退 HKCU Run（登录时可能弹 UAC）。
+    """
+    global _last_command
+    if not is_supported():
+        return False, "当前系统不支持开机自启（仅限 Windows）"
+    command = get_autostart_command()
+    admin = _is_admin()
+    if enabled:
+        if admin:
+            code, output = _schtasks(
+                [
+                    "/Create",
+                    "/TN", TASK_NAME,
+                    "/SC", "ONLOGON",
+                    "/RL", "HIGHEST",
+                    "/TR", command,
+                    "/DELAY", "0000:10",
+                    "/F",
+                ]
+            )
+            if code != 0:
+                return False, f"创建开机自启计划任务失败：{output or code}"
+            _delete_run_value()
+            _last_command = f"schtasks:{TASK_NAME}"
+            return True, "已开启开机自启（计划任务，最高权限，登录时不弹 UAC）"
+        if _write_run_value(command):
+            _last_command = command
+            return True, "已开启开机自启（注册表；当前非管理员，登录时可能弹 UAC）"
+        return False, "写入开机自启失败：无法写入 HKCU Run"
+    # 关闭：计划任务与旧注册表值都清理
+    if _task_exists():
+        code, output = _schtasks(["/Delete", "/TN", TASK_NAME, "/F"])
+        if code != 0:
+            return False, f"删除开机自启计划任务失败：{output or code}"
+    _delete_run_value()
+    _last_command = ""
+    return True, "已关闭开机自启"
 
 
 def get_registered_command() -> str:
-    """读取注册表中已登记的自启命令（只读，供设置页展示）。"""
+    """已登记的自启命令（只读，供设置页展示）。"""
     if not is_supported():
         return ""
-    try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:  # type: ignore[union-attr]
-            try:
+    if _task_exists():
+        return f"计划任务：{TASK_NAME}（登录时以最高权限运行）"
+    if _run_value_exists():
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_READ) as key:  # type: ignore[union-attr]
                 value, _ = winreg.QueryValueEx(key, VALUE_NAME)  # type: ignore[union-attr]
                 return str(value or "")
-            except FileNotFoundError:
-                return ""
-    except OSError:
-        return ""
+        except OSError:
+            return ""
+    return ""
 
 
 def ensure_background_args(argv: list[str]) -> list[str]:

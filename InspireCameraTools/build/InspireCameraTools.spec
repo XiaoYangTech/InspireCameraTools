@@ -41,6 +41,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    uac_admin=True,
     icon=['D:/开发/SeewoCamera/InspireCameraTools/assets/app.ico'],
 )
 coll = COLLECT(

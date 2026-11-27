@@ -160,8 +160,9 @@ D:\Software\python314\python.exe build\build_installer.py
 `Program Files\InspireWorks\InspireCameraTools`、可更改安装位置、快捷方式与标准卸载。
 静默安装：`Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）。
 
-> **Program Files 安装说明**：配置/日志写入 `%APPDATA%`/`%LOCALAPPDATA%`；需要写 EasiCamera 目录的
-> 操作（应用补丁/破坏自动更新/机身拍照键补丁）会按需提示以管理员身份重启，不要求程序常驻管理员。
+> **权限说明**：主程序整体请求管理员权限（UAC 一次），便于直接修改 Program Files 下的 EasiCamera；
+> 配置/日志仍写入 `%APPDATA%`/`%LOCALAPPDATA%`；管理员模式下开机自启使用最高权限计划任务，
+> 登录时不弹 UAC（旧 HKCU Run 自启会自动清理）。
 
 ## 自测
 

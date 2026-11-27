@@ -131,6 +131,7 @@ def build(onefile: bool = False, console: bool = False) -> int:
         "PIL._tkinter_finder",
     ]
     args.append("--console" if console else "--windowed")
+    args.append("--uac-admin")  # 整个程序请求管理员权限（写 Program Files/EasiCamera 需要）
     if onefile:
         args.append("--onefile")
     args.append(str(ENTRY))

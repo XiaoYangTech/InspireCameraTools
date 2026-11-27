@@ -65,6 +65,9 @@ Section "Install"
   ; 若程序正在运行，先结束进程，避免文件占用
   nsExec::Exec 'taskkill /IM "${APP_EXE}" /F'
   Pop $0
+  ; 清理旧版开机自启计划任务（程序会按需重建）
+  nsExec::Exec 'schtasks /Delete /TN "InspireCameraTools_AutoStart" /F'
+  Pop $0
 
   SetOutPath "$INSTDIR"
   File /r "${SOURCE_DIR}\*.*"
@@ -94,6 +97,8 @@ Section "Uninstall"
   SetShellVarContext all
   SetRegView 64
   nsExec::Exec 'taskkill /IM "${APP_EXE}" /F'
+  Pop $0
+  nsExec::Exec 'schtasks /Delete /TN "InspireCameraTools_AutoStart" /F'
   Pop $0
 
   Delete "$SMPROGRAMS\${APP_NAME}\*.lnk"
