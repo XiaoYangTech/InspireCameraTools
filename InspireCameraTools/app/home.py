@@ -119,10 +119,10 @@ class HomePage(tk.Frame):
         self._refreshing = False
         self._values: dict[str, object] = {}
         self._last_refresh = 0.0
-        pad = theme.px(26)
+        pad = theme.px(20)
         # 一屏显示：不再使用滚动容器
         self._root = tk.Frame(self, bg=theme.PAGE_BG)
-        self._root.pack(fill="both", expand=True, padx=pad, pady=theme.px(18))
+        self._root.pack(fill="both", expand=True, padx=pad, pady=theme.px(10))
         self._build_header()
         self._build_status_card()
         self._build_feature_grid()
@@ -133,7 +133,7 @@ class HomePage(tk.Frame):
     # ------------------------------------------------------------------
     def _build_header(self) -> None:
         header = tk.Frame(self._root, bg=theme.PAGE_BG)
-        header.pack(fill="x", pady=(0, theme.px(16)))
+        header.pack(fill="x", pady=(0, theme.px(8)))
         tk.Label(
             header,
             image=theme.load_icon("logo", theme.px(52), master=self),
@@ -187,7 +187,7 @@ class HomePage(tk.Frame):
             icon="hid",
             padding=theme.px(18),
         )
-        card.pack(fill="x", pady=(0, theme.px(18)))
+        card.pack(fill="x", pady=(0, theme.px(10)))
         self._status_badge = common.Badge(card.header_right, text="检测中…", kind="info")
         self._status_badge.pack(side="right")
 
@@ -237,7 +237,7 @@ class HomePage(tk.Frame):
     # ------------------------------------------------------------------
     def _build_feature_grid(self) -> None:
         title_row = tk.Frame(self._root, bg=theme.PAGE_BG)
-        title_row.pack(fill="x", pady=(0, theme.px(10)))
+        title_row.pack(fill="x", pady=(0, theme.px(6)))
         tk.Label(
             title_row,
             text="功能入口",
@@ -278,7 +278,7 @@ class HomePage(tk.Frame):
 
     def _build_footer(self) -> None:
         footer = tk.Frame(self._root, bg=theme.PAGE_BG)
-        footer.pack(fill="x", pady=(theme.px(12), 0))
+        footer.pack(fill="x", pady=(theme.px(8), 0))
         tk.Label(
             footer,
             text="提示：未连接展台时「状态调试 / 一键相机」会提示未连接，补丁、下载等功能不受影响。",
@@ -321,7 +321,7 @@ class HomePage(tk.Frame):
         """后台线程：采集状态（不触碰 Tk 控件）。"""
         data: dict = {
             "camera": sysinfo.detect_camera_status(),
-            "system": sysinfo.windows_version_text(),
+            "system": sysinfo.windows_version_short(),
             "admin": sysinfo.is_admin(),
             "led": "",
             "mcu": "",

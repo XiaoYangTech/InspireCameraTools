@@ -160,8 +160,8 @@ class MainWindow(tb.Window):
         # 默认使用接近满工作区的尺寸：页面内容一次性显示完，不需要滚动条。
         min_width = min(int(round(1000 * scale)), int(work_w * 0.80))
         min_height = min(int(round(680 * scale)), int(work_h * 0.80))
-        width = max(min_width, int(round(work_w * 0.96)))
-        height = max(min_height, int(round(work_h * 0.96)))
+        width = max(min_width, min(int(round(1280 * scale)), int(round(work_w * 0.96))))
+        height = max(min_height, min(int(round(860 * scale)), int(round(work_h * 0.96))))
         self.minsize(min_width, min_height)
 
         geometry = str(settings.get("window_geometry") or "")
@@ -170,8 +170,8 @@ class MainWindow(tb.Window):
             match = re.match(r"^(\d+)x(\d+)", geometry)
             if match:
                 saved_w, saved_h = int(match.group(1)), int(match.group(2))
-                # 只有比默认尺寸更大的记忆窗口才恢复；旧的小窗口会导致内容被裁切
-                if saved_w >= width * 0.98 and saved_h >= height * 0.98:
+                # 只恢复与默认尺寸接近的记忆窗口；旧的大窗口（整屏）会让窗口显得太大
+                if width * 0.94 <= saved_w <= width * 1.04 and height * 0.94 <= saved_h <= height * 1.04:
                     saved = geometry
         if saved:
             self.geometry(saved)

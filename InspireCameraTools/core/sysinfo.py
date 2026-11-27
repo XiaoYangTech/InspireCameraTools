@@ -68,6 +68,17 @@ def windows_version_text() -> str:
         return platform.platform()
 
 
+def windows_version_short() -> str:
+    """简短 Windows 版本（用于窄栏展示），例如 ``Windows 11 · 26300``。"""
+    try:
+        ver = sys.getwindowsversion()
+        name = "11" if int(ver.build) >= 22000 else "10"
+        return f"Windows {name} · {ver.build}"
+    except Exception:  # noqa: BLE001
+        text = windows_version_text()
+        return text if len(text) <= 22 else text[:21] + "…"
+
+
 def python_arch() -> str:
     return "64 位" if sys.maxsize > 2**32 else "32 位"
 

@@ -360,7 +360,7 @@ class PatchPage(BasePage):
             font=theme.font(10, "bold"),
             anchor="w",
             justify="left",
-            wraplength=theme.px(280),
+            wraplength=theme.px(230),
         )
         name_label.pack(side="left", fill="x", expand=True, anchor="w", pady=(theme.px(2), 0))
         risk = _risk_text(getattr(feature, "risk", None))

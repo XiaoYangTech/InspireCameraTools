@@ -60,7 +60,6 @@ class SettingsPage(BasePage):
         self._build_about_card(left)
         self._build_system_card(right)
         self._build_cloud_card(right)
-        self._build_disclaimer_card(right)
 
     # ---------- 安装目录 ----------
     def _build_install_card(self, parent: tk.Misc) -> None:
@@ -215,7 +214,7 @@ class SettingsPage(BasePage):
         buttons.pack(fill="x", pady=(theme.px(12), 0))
         tb.Button(
             buttons,
-            text="打开希沃官网（获取最新版 EasiCamera）",
+            text="希沃官网（获取 EasiCamera）",
             bootstyle="primary-outline",
             command=self.open_seewo_site,
             cursor="hand2",
@@ -225,6 +224,13 @@ class SettingsPage(BasePage):
             text="打开程序所在目录",
             bootstyle="secondary-outline",
             command=self.open_app_dir,
+            cursor="hand2",
+        ).pack(side="left", padx=(theme.px(8), 0))
+        tb.Button(
+            buttons,
+            text="查看完整免责声明",
+            bootstyle="link",
+            command=self._show_disclaimer,
             cursor="hand2",
         ).pack(side="left", padx=(theme.px(8), 0))
 
@@ -385,7 +391,7 @@ class SettingsPage(BasePage):
             values = {
                 "theme": "bootstrap-light",
                 "scale": f"{scale * 100:.0f}%（Tk scaling {float(tk_scaling):.3f}）",
-                "system": sysinfo.windows_version_text(),
+                "system": sysinfo.windows_version_short(),
                 "admin": "管理员" if sysinfo.is_admin() else "普通用户",
                 "python": f"Python {sysinfo.python_arch()}",
                 "mode": "打包运行" if getattr(__import__("sys"), "frozen", False) else "源码运行",
