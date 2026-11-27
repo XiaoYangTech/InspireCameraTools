@@ -44,22 +44,29 @@ class SettingsPage(BasePage):
     # ------------------------------------------------------------------
     def build_body(self) -> None:
         self.add_header_button("打开日志目录", self.open_logs_dir, bootstyle="secondary-outline")
-        scroll = common.ScrollFrame(self.body, bg=theme.PAGE_BG)
-        scroll.pack(fill="both", expand=True)
-        content = scroll.inner
         self._install_dirs = sysinfo.find_easicamera_dirs()
-        self._build_install_card(content)
-        self._build_dirs_card(content)
-        self._build_system_card(content)
-        self._build_about_card(content)
-        self._build_cloud_card(content)
-        self._build_disclaimer_card(content)
-        tk.Frame(content, bg=theme.PAGE_BG, height=theme.px(8)).pack()
+        # 两列布局：所有卡片一屏显示，不使用滚动条
+        columns = tk.Frame(self.body, bg=theme.PAGE_BG)
+        columns.pack(fill="both", expand=True)
+        columns.grid_columnconfigure(0, weight=1, uniform="settings-cols")
+        columns.grid_columnconfigure(1, weight=1, uniform="settings-cols")
+        columns.grid_rowconfigure(0, weight=1)
+        left = tk.Frame(columns, bg=theme.PAGE_BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(7)))
+        right = tk.Frame(columns, bg=theme.PAGE_BG)
+        right.grid(row=0, column=1, sticky="nsew", padx=(theme.px(7), 0))
+        self._build_install_card(left)
+        self._build_dirs_card(left)
+        self._build_about_card(left)
+        self._build_system_card(right)
+        self._build_cloud_card(right)
+        self._build_disclaimer_card(right)
 
     # ---------- 安装目录 ----------
     def _build_install_card(self, parent: tk.Misc) -> None:
         card = common.Card(
             parent,
+            padding=theme.px(12),
             title="EasiCamera 安装目录",
             subtitle="一键补丁页会自动使用该目录；留空则每次自动探测",
             icon="patch",
@@ -87,7 +94,7 @@ class SettingsPage(BasePage):
             font=theme.font(10),
             anchor="w",
             justify="left",
-            wraplength=theme.px(900),
+            wraplength=theme.px(600),
         )
         self._detected_label.pack(fill="x", pady=(theme.px(8), 0))
         if self._install_dirs:
@@ -103,7 +110,13 @@ class SettingsPage(BasePage):
 
     # ---------- 目录 ----------
     def _build_dirs_card(self, parent: tk.Misc) -> None:
-        card = common.Card(parent, title="数据与日志目录", subtitle="排查问题时可将日志文件附给开发者", icon="download")
+        card = common.Card(
+            parent,
+            title="数据与日志目录",
+            subtitle="排查问题时可将日志文件附给开发者",
+            icon="download",
+            padding=theme.px(12),
+        )
         card.pack(fill="x", pady=(0, theme.px(12)))
         rows = [
             ("数据目录", str(settings.app_data_dir()), self.open_data_dir),
@@ -124,13 +137,19 @@ class SettingsPage(BasePage):
                 fg=theme.TEXT,
                 font=theme.font(10),
                 anchor="w",
-                wraplength=theme.px(760),
+                wraplength=theme.px(520),
             ).pack(side="left", fill="x", expand=True)
             tb.Button(row, text="打开", bootstyle="link", command=command, cursor="hand2", width=6).pack(side="right")
 
     # ---------- 系统信息 ----------
     def _build_system_card(self, parent: tk.Misc) -> None:
-        card = common.Card(parent, title="外观与系统信息", subtitle="主题与缩放遵循高 DPI 适配设置", icon="settings")
+        card = common.Card(
+            parent,
+            title="外观与系统信息",
+            subtitle="主题与缩放遵循高 DPI 适配设置",
+            icon="settings",
+            padding=theme.px(12),
+        )
         card.pack(fill="x", pady=(0, theme.px(12)))
         grid = tk.Frame(card.body, bg=theme.WHITE)
         grid.pack(fill="x")
@@ -158,7 +177,7 @@ class SettingsPage(BasePage):
 
     # ---------- 关于 ----------
     def _build_about_card(self, parent: tk.Misc) -> None:
-        card = common.Card(parent, title="关于", icon="settings")
+        card = common.Card(parent, title="关于", icon="settings", padding=theme.px(12))
         card.pack(fill="x", pady=(0, theme.px(12)))
         top = tk.Frame(card.body, bg=theme.WHITE)
         top.pack(fill="x")
@@ -208,13 +227,7 @@ class SettingsPage(BasePage):
             command=self.open_app_dir,
             cursor="hand2",
         ).pack(side="left", padx=(theme.px(8), 0))
-        tk.Label(
-            buttons,
-            text="版本检查/公告走「亿方智云」接口，可在下方云服务卡片中手动检查更新。",
-            bg=theme.WHITE,
-            fg=theme.MUTED,
-            font=theme.font(9),
-        ).pack(side="left", padx=(theme.px(12), 0))
+
 
     # ---------- 亿方智云（更新与公告） ----------
     def _build_cloud_card(self, parent: tk.Misc) -> None:
@@ -223,8 +236,9 @@ class SettingsPage(BasePage):
             title="亿方智云（更新与公告）",
             subtitle="匿名统计、启动公告弹窗、手动检查更新（不做自动下载/安装）",
             icon="download",
+            padding=theme.px(12),
         )
-        card.pack(fill="x", pady=(0, theme.px(12)))
+        card.pack(fill="x", pady=(0, theme.px(10)))
         grid = tk.Frame(card.body, bg=theme.WHITE)
         grid.pack(fill="x")
         for col in range(2):
@@ -262,7 +276,7 @@ class SettingsPage(BasePage):
             font=theme.font(9),
             anchor="w",
             justify="left",
-            wraplength=theme.px(930),
+            wraplength=theme.px(600),
         ).pack(fill="x", pady=(theme.px(8), 0))
         self._refresh_cloud_card()
 
@@ -334,18 +348,28 @@ class SettingsPage(BasePage):
 
     # ---------- 免责声明 ----------
     def _build_disclaimer_card(self, parent: tk.Misc) -> None:
-        card = common.Card(parent, title="免责声明", icon="autoupdate")
+        card = common.Card(parent, title="免责声明", icon="autoupdate", padding=theme.px(12))
         card.pack(fill="x")
         tk.Label(
             card.body,
-            text=DISCLAIMER,
+            text="本工具为个人学习/研究用途，与希沃官方无关；补丁存在风险，使用前请备份并自行承担后果。",
             bg=theme.WHITE,
             fg=theme.MUTED,
             font=theme.font(10),
             anchor="w",
             justify="left",
-            wraplength=theme.px(930),
+            wraplength=theme.px(520),
         ).pack(fill="x")
+        tb.Button(
+            card.body,
+            text="查看完整免责声明",
+            bootstyle="secondary-outline",
+            command=self._show_disclaimer,
+            cursor="hand2",
+        ).pack(anchor="w", pady=(theme.px(8), 0))
+
+    def _show_disclaimer(self) -> None:
+        common.show_info(self, "免责声明", DISCLAIMER)
 
     # ------------------------------------------------------------------
     # 生命周期

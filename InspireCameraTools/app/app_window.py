@@ -157,10 +157,11 @@ class MainWindow(tb.Window):
         work_x, work_y, work_w, work_h = self._get_work_area()
         # 100% DPI 下即契约要求的 1200x800 / 最小 1000x680；高 DPI 下按比例放大，
         # 但不超过屏幕可用区域（避免窗口超出屏幕），保证布局有足够空间。
-        width = min(int(round(1200 * scale)), int(work_w * 0.96))
-        height = min(int(round(800 * scale)), int(work_h * 0.96))
+        # 默认使用接近满工作区的尺寸：页面内容一次性显示完，不需要滚动条。
         min_width = min(int(round(1000 * scale)), int(work_w * 0.80))
         min_height = min(int(round(680 * scale)), int(work_h * 0.80))
+        width = max(min_width, int(round(work_w * 0.96)))
+        height = max(min_height, int(round(work_h * 0.96)))
         self.minsize(min_width, min_height)
 
         geometry = str(settings.get("window_geometry") or "")
@@ -169,8 +170,8 @@ class MainWindow(tb.Window):
             match = re.match(r"^(\d+)x(\d+)", geometry)
             if match:
                 saved_w, saved_h = int(match.group(1)), int(match.group(2))
-                # 记忆尺寸太小（例如切换过 DPI）时忽略，用当前 DPI 的默认尺寸
-                if saved_w >= min_width and saved_h >= min_height:
+                # 只有比默认尺寸更大的记忆窗口才恢复；旧的小窗口会导致内容被裁切
+                if saved_w >= width * 0.98 and saved_h >= height * 0.98:
                     saved = geometry
         if saved:
             self.geometry(saved)

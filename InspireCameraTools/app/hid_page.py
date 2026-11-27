@@ -52,10 +52,9 @@ class HidPage(BasePage):
         self.body.grid_columnconfigure(0, weight=2, uniform="hid-cols")
         self.body.grid_columnconfigure(1, weight=3, uniform="hid-cols")
         self.body.grid_rowconfigure(0, weight=1)
-        # 左侧设备/灯控卡片：高 DPI 下窗口较矮时可滚动，避免控件被裁切
-        left_scroll = common.ScrollFrame(self.body, bg=theme.PAGE_BG, fill_height=True)
-        left_scroll.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(14)))
-        left = left_scroll.inner
+        # 左侧设备/灯控卡片（一屏显示，不滚动）
+        left = tk.Frame(self.body, bg=theme.PAGE_BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, theme.px(14)))
         right = tk.Frame(self.body, bg=theme.PAGE_BG)
         right.grid(row=0, column=1, sticky="nsew")
         self._build_device_card(left)

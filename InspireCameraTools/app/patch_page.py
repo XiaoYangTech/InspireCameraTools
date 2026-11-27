@@ -291,12 +291,25 @@ class PatchPage(BasePage):
                 header_right, text="全选", bootstyle="link", command=self._select_all, cursor="hand2"
             ).pack(side="right")
 
-        self._list_scroll = common.ScrollFrame(self._features_card.body, bg=theme.WHITE)
-        self._list_scroll.pack(fill="both", expand=True)
-        self._list_body = self._list_scroll.inner
+        # 两列紧凑列表：所有功能一屏显示（不再滚动）
+        self._list_body = tk.Frame(self._features_card.body, bg=theme.WHITE)
+        self._list_body.pack(fill="both", expand=True)
+        for col in range(2):
+            self._list_body.grid_columnconfigure(col, weight=1, uniform="feature-col")
         feature_defs = self._load_feature_defs()
         for index, feature in enumerate(feature_defs):
             self._create_feature_row(index, feature)
+        self._feature_hint = tk.Label(
+            self._features_card.body,
+            text="鼠标悬停可查看功能说明；灰色项表示当前版本不可用或已打补丁",
+            bg=theme.WHITE,
+            fg=theme.MUTED,
+            font=theme.font(10),
+            anchor="w",
+            justify="left",
+            wraplength=theme.px(760),
+        )
+        self._feature_hint.pack(fill="x", side="bottom", pady=(theme.px(8), 0))
 
     def _load_feature_defs(self) -> list[Any]:
         """读取功能定义：优先 core.features，失败则使用内置兜底列表。"""
@@ -319,67 +332,55 @@ class PatchPage(BasePage):
             self.default_on = bool(kwargs.get("default_on", False))
 
     def _create_feature_row(self, index: int, feature: Any) -> None:
-        row = tk.Frame(self._list_body, bg=theme.WHITE)
-        row.pack(fill="x", pady=(0, theme.px(2)))
+        cell = tk.Frame(self._list_body, bg=theme.WHITE)
+        cell.grid(
+            row=index // 2,
+            column=index % 2,
+            sticky="ew",
+            padx=(0, theme.px(6)),
+            pady=theme.px(2),
+        )
         var = tk.BooleanVar(value=False)
         check = tb.Checkbutton(
-            row,
+            cell,
             variable=var,
             bootstyle="round-toggle",
             command=self._update_count,
             state="disabled",
             cursor="hand2",
         )
-        check.pack(side="left", anchor="n", padx=(0, theme.px(10)), pady=(theme.px(4), 0))
-        # 状态徽标先靠右 pack，保证窗口变窄/高 DPI 时不会被标题文字挤掉
-        badge = common.Badge(row, text="待检测", kind="secondary")
-        badge.pack(side="right", anchor="n", padx=(theme.px(8), 0), pady=(theme.px(6), 0))
-        text_box = tk.Frame(row, bg=theme.WHITE)
-        text_box.pack(side="left", fill="x", expand=True)
+        check.pack(side="left", anchor="n", padx=(0, theme.px(8)), pady=(theme.px(2), 0))
+        badge = common.Badge(cell, text="待检测", kind="secondary")
+        badge.pack(side="right", anchor="n", padx=(theme.px(4), 0), pady=(theme.px(2), 0))
         name_label = tk.Label(
-            text_box,
+            cell,
             text=feature.name,
             bg=theme.WHITE,
             fg=theme.TEXT,
-            font=theme.font(11, "bold"),
+            font=theme.font(10, "bold"),
             anchor="w",
             justify="left",
-            wraplength=theme.px(300),
+            wraplength=theme.px(280),
         )
-        name_label.pack(anchor="w")
-        desc_label = tk.Label(
-            text_box,
-            text=feature.description,
-            bg=theme.WHITE,
-            fg=theme.MUTED,
-            font=theme.font(10),
-            anchor="w",
-            justify="left",
-            wraplength=theme.px(310),
-        )
-        desc_label.pack(anchor="w", pady=(1, 0))
+        name_label.pack(side="left", fill="x", expand=True, anchor="w", pady=(theme.px(2), 0))
         risk = _risk_text(getattr(feature, "risk", None))
-        risk_label = tk.Label(
-            text_box,
-            text=f"⚠ 风险提示：{risk}" if risk else "",
-            bg=theme.WHITE,
-            fg=theme.WARNING,
-            font=theme.font(9),
-            anchor="w",
-            justify="left",
-            wraplength=theme.px(310),
-        )
-        if risk:
-            risk_label.pack(anchor="w", pady=(2, 0))
-        if index < 7:
-            tk.Frame(self._list_body, bg=theme.BORDER, height=1).pack(fill="x", pady=(theme.px(3), theme.px(4)))
+        hint_text = feature.description + (f"（⚠ 风险：{risk}）" if risk else "")
+
+        def _show_hint(_event=None, text=hint_text):
+            try:
+                self._feature_hint.configure(text=text)
+            except (tk.TclError, AttributeError):
+                pass
+
+        for widget in (cell, name_label, check):
+            widget.bind("<Enter>", _show_hint)
         self._rows[feature.id] = {
-            "frame": row,
+            "frame": cell,
             "var": var,
             "check": check,
             "name": name_label,
-            "desc": desc_label,
-            "risk": risk_label,
+            "desc": None,
+            "risk": None,
             "badge": badge,
             "feature": feature,
             "reason": "",

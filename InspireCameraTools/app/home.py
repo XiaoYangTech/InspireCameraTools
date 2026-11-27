@@ -120,11 +120,9 @@ class HomePage(tk.Frame):
         self._values: dict[str, object] = {}
         self._last_refresh = 0.0
         pad = theme.px(26)
-        # 可滚动容器：正常 DPI 下自动撑满窗口；高 DPI 下内容超出时可滚动，避免裁切
-        self._scroll = common.ScrollFrame(self, bg=theme.PAGE_BG, fill_height=True)
-        self._scroll.pack(fill="both", expand=True)
-        self._root = tk.Frame(self._scroll.inner, bg=theme.PAGE_BG)
-        self._root.pack(fill="both", expand=True, padx=pad, pady=theme.px(20))
+        # 一屏显示：不再使用滚动容器
+        self._root = tk.Frame(self, bg=theme.PAGE_BG)
+        self._root.pack(fill="both", expand=True, padx=pad, pady=theme.px(18))
         self._build_header()
         self._build_status_card()
         self._build_feature_grid()

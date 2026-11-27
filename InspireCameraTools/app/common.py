@@ -248,7 +248,9 @@ class LogText(tk.Frame):
         "muted": theme.MUTED,
     }
 
-    def __init__(self, master: tk.Misc, height: int = 8, max_lines: int = 2000, **kwargs) -> None:
+    def __init__(
+        self, master: tk.Misc, height: int = 8, max_lines: int = 2000, show_scrollbar: bool = True, **kwargs
+    ) -> None:
         super().__init__(master, bg=theme.WHITE, **kwargs)
         self.max_lines = max_lines
         self.text = tk.Text(
@@ -267,10 +269,11 @@ class LogText(tk.Frame):
             highlightbackground=theme.BORDER,
             highlightcolor=theme.BORDER,
         )
-        scrollbar = tb.Scrollbar(self, orient="vertical", command=self.text.yview, bootstyle="secondary-round")
-        self.text.configure(yscrollcommand=scrollbar.set)
+        if show_scrollbar:
+            scrollbar = tb.Scrollbar(self, orient="vertical", command=self.text.yview, bootstyle="secondary-round")
+            self.text.configure(yscrollcommand=scrollbar.set)
+            scrollbar.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
         self.text.configure(state="disabled")
         for tag, color in self.TAGS.items():
             self.text.tag_configure(tag, foreground=color)
