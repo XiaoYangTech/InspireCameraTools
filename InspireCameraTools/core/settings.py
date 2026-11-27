@@ -14,7 +14,7 @@ from typing import Any
 
 APP_NAME = "InspireCameraTools"
 APP_NAME_CN = "亿方展台管家"
-APP_VERSION = "1.1.1"
+APP_VERSION = "1.2.0"
 ORG_NAME = "InspireCameraTools"
 
 #: 默认配置。新增配置项只需在这里加默认值，旧配置文件自动兼容。
@@ -47,6 +47,10 @@ DEFAULTS: dict[str, Any] = {
     "cloud_skip_version": "",
     # 最近一次匿名上报时间（Unix 秒）
     "cloud_last_ping": 0,
+    # 机身拍照键模拟补丁时间（Unix 秒；用于判断 EasiCamera 是否已重启生效）
+    "remote_key_patch_ts": 0.0,
+    # 机身拍照键模拟补丁对应版本
+    "remote_key_patch_version": "",
 }
 
 _lock = threading.RLock()

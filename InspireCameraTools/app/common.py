@@ -69,27 +69,42 @@ class _UiDispatcher:
     def _stop(self) -> None:
         self._stopped = True
         self._queue = queue.Queue()
-        _dispatchers.pop(id(self._widget), None)
 
 
-_dispatchers: dict[int, _UiDispatcher] = {}
-_dispatchers_lock = threading.Lock()
+#: 全局唯一的 UI 分发器：由主线程在 ``MainWindow.__init__`` 中创建
+_ui_dispatcher: "_UiDispatcher | None" = None
+_ui_lock = threading.Lock()
+
+
+def ensure_ui_dispatcher(widget: tk.Misc) -> None:
+    """在主线程创建/重建全局 UI 分发器（应用启动时调用一次）。
+
+    后台线程只调用 ``post_ui``（纯入队，不触碰任何 Tk API），避免非主线程调用
+    ``after``/``winfo_*`` 导致分发器被判定停止、回调静默丢失。
+    """
+    global _ui_dispatcher
+    with _ui_lock:
+        current = _ui_dispatcher
+        if current is not None and not current._stopped:
+            return
+        try:
+            _ui_dispatcher = _UiDispatcher(widget)
+        except (tk.TclError, RuntimeError):
+            _ui_dispatcher = None
 
 
 def post_ui(widget: tk.Misc, func: Callable[[], None]) -> None:
-    """线程安全地把 ``func`` 投递到 Tk 主线程执行。"""
-    if widget is None:
+    """线程安全地把 ``func`` 投递到 Tk 主线程执行（不调用 Tk API）。"""
+    if func is None:
         return
-    key = id(widget)
-    with _dispatchers_lock:
-        dispatcher = _dispatchers.get(key)
-        if dispatcher is None:
-            try:
-                dispatcher = _UiDispatcher(widget)
-            except (tk.TclError, RuntimeError):
-                return
-            _dispatchers[key] = dispatcher
-    dispatcher.post(func)
+    dispatcher = _ui_dispatcher
+    if dispatcher is None:
+        if widget is None:
+            return
+        ensure_ui_dispatcher(widget)
+        dispatcher = _ui_dispatcher
+    if dispatcher is not None and not dispatcher._stopped:
+        dispatcher.post(func)
 
 
 # ---------------------------------------------------------------------------

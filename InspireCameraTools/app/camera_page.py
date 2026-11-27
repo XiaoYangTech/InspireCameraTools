@@ -1,9 +1,14 @@
 """一键相机页：按下展台机身补光灯按键 → 自动触发 EasiCamera 拍照。
 
-原理：后台监听展台 HID 输入帧 ``BB CC 05``（机身补光灯按键通知）或 ``BB CC 02``
-（灯状态变化），触发时**通过 UI Automation 调用 EasiCamera 的「拍照」按钮**
-（``ECCommands.CaptureImage``，与按机身拍照键执行的同一命令），不发送键盘快捷键、
-不写入 HID、不与希沃进程抢设备；也不再发送任何键盘快捷键。
+触发通道（按优先级）：
+
+1. **模拟机身拍照键（推荐）**：给 EasiCamera 的 ``EasiCamera.Communication.dll`` 打 1 字节补丁，
+   解除 ``RemotingNotifyCamera`` 的 25 秒通知门控；随后通过 EasiCamera 进程内的 ``.NET Remoting``
+   通道发送 ``Key5``，与 Guardian 转发机身拍照键走**完全相同**的代码路径
+   （``HandleCameraHidMessage`` → ``ECCommands.CaptureImage``），不依赖窗口焦点/UIA 树；
+2. **UI 自动化（备用）**：未打补丁/未重启/无展台时回退为 UIA 点击「拍照」按钮。
+
+HID 只做只读监听（``BB CC 05`` / ``BB CC 02``），不写设备、不抢设备；
 无展台时允许开启，监听会等待设备接入。
 """
 
@@ -16,7 +21,7 @@ import tkinter as tk
 
 import ttkbootstrap as tb
 
-from core import capture_trigger, hid, settings, startup
+from core import capture_trigger, hid, remote_key, settings, startup
 
 from . import common, theme
 from .base_page import BasePage
@@ -28,14 +33,11 @@ TRIGGER_KINDS = ("led", "led_key")
 
 INSTRUCTIONS = (
     "使用说明：\n"
-    "1. 连接希沃展台，打开 EasiCamera 并进入拍照/展台界面（无需前台焦点，最小化也可尝试）；\n"
-    "2. 打开下方「一键相机」开关（可同时开启开机自启，后台运行并自动监听）；\n"
-    "3. 按下展台机身上的补光灯按键，程序会通过 UI 自动化点击 EasiCamera 的「拍照」按钮完成拍照。\n\n"
-    "说明：\n"
-    "· 触发的是 EasiCamera 自己的拍照命令（与机身拍照键最终执行的动作一致），不是键盘快捷键；\n"
-    "· 期间若 EasiCamera 未运行或不在拍照界面，日志会提示「未找到 EasiCamera 窗口/拍照按钮」；\n"
-    "· 同一按键 800ms 内只触发一次（防抖），避免连拍；\n"
-    "· 找不到按钮时可点「检测拍照按钮」查看诊断信息，或确认 EasiCamera 处于拍照界面后重试。"
+    "1. 连接希沃展台并打开 EasiCamera；\n"
+    "2. 在下方「机身拍照键模拟」点「启用/修复」，按提示退出 EasiCamera，打完补丁后重启 EasiCamera；\n"
+    "3. 打开上方「一键相机」开关，按下展台机身上的补光灯按键即可拍照。\n\n"
+    "说明：补丁只修改 EasiCamera.Communication.dll 的 1 个字节（自动备份、可恢复），"
+    "未启用补丁/未重启时自动回退 UI 自动化；全程不发送键盘快捷键、不写 HID。"
 )
 
 
@@ -43,7 +45,7 @@ class CameraPage(BasePage):
     """一键相机页面。"""
 
     title = "一键相机"
-    subtitle = "展台机身补光灯按键 → 自动触发 EasiCamera 拍照（UI 自动化，等效机身拍照键）"
+    subtitle = "展台机身补光灯按键 → 模拟机身拍照键触发 EasiCamera 拍照（IPC 优先，UIA 回退）"
     icon = "camera"
 
     def __init__(self, master: tk.Misc, app) -> None:
@@ -54,6 +56,7 @@ class CameraPage(BasePage):
         self._trigger_count = 0
         self._triggering = False
         self._debounce_ms = int(settings.get("camera_debounce_ms") or 800)
+        self._remote_state: remote_key.RemoteKeyState | None = None
         super().__init__(master, app)
 
     # ------------------------------------------------------------------
@@ -184,6 +187,47 @@ class CameraPage(BasePage):
             self._status_values[key] = value_widget
 
         tk.Frame(card.body, bg=theme.BORDER, height=1).pack(fill="x", pady=theme.px(10))
+        remote_box = tk.Frame(card.body, bg=theme.WHITE)
+        remote_box.pack(fill="x")
+        tk.Label(
+            remote_box,
+            text="机身拍照键模拟（推荐）",
+            bg=theme.WHITE,
+            fg=theme.TEXT,
+            font=theme.font(11, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+        self._remote_hint = tk.Label(
+            remote_box,
+            text="正在检测…",
+            bg=theme.WHITE,
+            fg=theme.MUTED,
+            font=theme.font(9),
+            anchor="w",
+            justify="left",
+            wraplength=theme.px(620),
+        )
+        self._remote_hint.pack(fill="x", pady=(theme.px(4), theme.px(8)))
+        remote_buttons = tk.Frame(remote_box, bg=theme.WHITE)
+        remote_buttons.pack(fill="x")
+        self._remote_patch_button = tb.Button(
+            remote_buttons,
+            text="启用/修复机身拍照键模拟",
+            bootstyle="primary-outline",
+            command=self._on_remote_patch_click,
+            cursor="hand2",
+        )
+        self._remote_patch_button.pack(side="left")
+        self._remote_restore_button = tb.Button(
+            remote_buttons,
+            text="恢复原版通信模块",
+            bootstyle="secondary-outline",
+            command=self._on_remote_restore_click,
+            cursor="hand2",
+        )
+        self._remote_restore_button.pack(side="left", padx=(theme.px(8), 0))
+
+        tk.Frame(card.body, bg=theme.BORDER, height=1).pack(fill="x", pady=theme.px(10))
         tk.Label(
             card.body,
             text=INSTRUCTIONS,
@@ -194,7 +238,7 @@ class CameraPage(BasePage):
             justify="left",
             wraplength=theme.px(620),
         ).pack(fill="x")
-        self._status_values["trigger"].configure(text="模拟机身拍照键（UIA）")
+        self._status_values["trigger"].configure(text="检测中…")
 
     def _build_log_card(self, parent: tk.Misc) -> None:
         card = common.Card(parent, title="监听日志", subtitle="HID 监听、拍照触发与诊断记录", icon="download")
@@ -214,6 +258,7 @@ class CameraPage(BasePage):
         self._run_badge.set("运行中" if self._enabled else "已停止", "success" if self._enabled else "secondary")
         self._autostart_var.set(startup.is_autostart_enabled())
         self._refresh_autostart_hint()
+        self._refresh_remote_state()
 
     def on_hide(self) -> None:
         # 页面隐藏时保持后台监听（关闭开关才会停止）
@@ -270,9 +315,10 @@ class CameraPage(BasePage):
         else:
             self._log.log("一键相机已开启，开始监听展台 HID 输入帧…", "primary")
         self._log.log(
-            f"拍照触发：UI 自动化点击 EasiCamera「拍照」按钮（防抖 {self._debounce_ms} ms）",
+            f"拍照触发：优先模拟机身拍照键（IPC Key5），未启用补丁时回退 UI 自动化（防抖 {self._debounce_ms} ms）",
             "info",
         )
+        self._refresh_remote_state()
         self.set_status("一键相机已开启", "success", 3000)
 
     def stop_camera(self) -> None:
@@ -361,25 +407,53 @@ class CameraPage(BasePage):
         worker.start()
 
     def _do_trigger(self, frame: hid.FrameInfo) -> None:
-        """后台线程：通过 UI 自动化触发 EasiCamera 拍照按钮。"""
+        """后台线程：优先模拟机身拍照键（IPC Key5），不可用时回退 UI 自动化。"""
+        fallback_reason = ""
+        result: capture_trigger.TriggerResult | None = None
         try:
-            result = capture_trigger.trigger_capture()
-        except capture_trigger.CaptureTriggerError as exc:
-            result = capture_trigger.TriggerResult(ok=False, message=f"拍照触发助手不可用：{exc}")
+            result = remote_key.trigger_capture()
         except Exception as exc:  # noqa: BLE001
-            result = capture_trigger.TriggerResult(ok=False, message=f"拍照触发异常：{exc}")
+            fallback_reason = f"机身键通道异常：{exc.__class__.__name__}: {exc}"
+            result = None
+        if result is None or not result.ok:
+            fallback_reason = fallback_reason or (getattr(result, "message", "") or "机身键通道未启用")
+            try:
+                result = capture_trigger.trigger_capture()
+                result.raw = dict(result.raw or {})
+                result.raw["fallback_reason"] = fallback_reason
+                result.raw["fallback_from"] = "remote-key"
+            except capture_trigger.CaptureTriggerError as exc:
+                result = capture_trigger.TriggerResult(
+                    ok=False, method="uia", message=f"拍照触发助手不可用：{exc}"
+                )
+            except Exception as exc:  # noqa: BLE001
+                result = capture_trigger.TriggerResult(ok=False, method="uia", message=f"拍照触发异常：{exc}")
 
         def _report() -> None:
             try:
                 if result.ok:
                     self._trigger_count += 1
                     self._status_values["count"].configure(text=str(self._trigger_count))
-                    name = (result.element or {}).get("name") or (result.element or {}).get("automationId") or "拍照按钮"
-                    self._log.log(
-                        f"检测到机身灯光按键（{frame.description}）→ 已点击 EasiCamera「{name}」"
-                        f"（{result.method or 'UIA'}，第 {self._trigger_count} 次）",
-                        "success",
-                    )
+                    if result.method == "remote-key":
+                        model = (result.element or {}).get("model") or "展台"
+                        self._log.log(
+                            f"检测到机身灯光按键（{frame.description}）→ 已模拟机身拍照键 Key5"
+                            f"（{model}，第 {self._trigger_count} 次）",
+                            "success",
+                        )
+                    else:
+                        name = (
+                            (result.element or {}).get("name")
+                            or (result.element or {}).get("automationId")
+                            or "拍照按钮"
+                        )
+                        reason = str((result.raw or {}).get("fallback_reason") or "")
+                        reason_text = f"；机身键未用：{reason}" if reason else ""
+                        self._log.log(
+                            f"检测到机身灯光按键（{frame.description}）→ 已点击 EasiCamera「{name}」"
+                            f"（UI 自动化回退{reason_text}，第 {self._trigger_count} 次）",
+                            "warning",
+                        )
                     self.set_status(f"已触发拍照（第 {self._trigger_count} 次）", "success", 2500)
                     return
                 self._log.log(f"拍照触发失败：{result.message}", "error")
@@ -388,6 +462,126 @@ class CameraPage(BasePage):
                 self._triggering = False
 
         self._ui(_report)
+
+    # ------------------------------------------------------------------
+    # 机身拍照键模拟（Communication.dll 门控补丁）
+    # ------------------------------------------------------------------
+    def _refresh_remote_state(self) -> None:
+        def _worker() -> None:
+            try:
+                state = remote_key.detect()
+            except Exception:  # noqa: BLE001
+                log.debug("检测机身拍照键补丁状态失败", exc_info=True)
+                return
+            self._ui(lambda: self._apply_remote_state(state))
+
+        threading.Thread(target=_worker, name="remote-key-state", daemon=True).start()
+
+    def _apply_remote_state(self, state: remote_key.RemoteKeyState) -> None:
+        self._remote_state = state
+        try:
+            self._status_values["trigger"].configure(text=state.trigger_mode_text)
+            self._remote_hint.configure(text=self._remote_hint_text(state))
+            patched = state.state == "patched"
+            self._remote_restore_button.configure(state="normal" if patched else "disabled")
+            if state.state == "patched":
+                self._remote_patch_button.configure(state="disabled", text="机身拍照键模拟已启用")
+            elif state.state == "original":
+                self._remote_patch_button.configure(state="normal", text="启用机身拍照键模拟")
+            else:
+                self._remote_patch_button.configure(state="disabled", text="启用/修复机身拍照键模拟")
+        except tk.TclError:
+            pass
+
+    @staticmethod
+    def _remote_hint_text(state: remote_key.RemoteKeyState) -> str:
+        if state.state == "missing":
+            return "未找到 EasiCamera 安装目录：请先在「设置与关于」页选择安装目录，或先安装/解包 EasiCamera。"
+        if state.state == "unsupported":
+            return f"当前版本（{state.version or '未知'}）暂不支持该补丁；一键相机将继续使用 UI 自动化（可能不稳定）。"
+        if state.state == "original":
+            return (
+                "未启用：当前使用 UI 自动化点击「拍照」按钮，可能因窗口状态变化而失败。"
+                "启用后通过 EasiCamera 内部通道模拟机身拍照键，可靠性更高（需重启 EasiCamera）。"
+            )
+        if state.pending_restart:
+            return "补丁已写入。请完全退出并重新打开 EasiCamera（含后台进程）后生效；重启前仍回退 UI 自动化。"
+        if state.running:
+            return "已启用：将直接通过 EasiCamera 内部通道模拟机身拍照键（Key5），不依赖窗口焦点/界面状态。"
+        return "已启用；打开 EasiCamera 并连接展台后即可使用。"
+
+    def _on_remote_patch_click(self) -> None:
+        if not common.ask_yes_no(
+            self,
+            "启用机身拍照键模拟",
+            "将修改 EasiCamera 的 EasiCamera.Communication.dll（1 字节补丁，自动备份原文件，可一键恢复）。\n\n"
+            "作用：解除 EasiCamera 内部 25 秒通知门控，让一键相机能模拟机身拍照键（Key5）触发拍照。\n"
+            "注意：请先完全退出 EasiCamera；应用补丁后必须重启 EasiCamera 才生效。\n\n继续？",
+        ):
+            return
+        try:
+            self._remote_patch_button.configure(state="disabled")
+        except tk.TclError:
+            pass
+        self._log.log("正在应用机身拍照键补丁…", "info")
+
+        def _worker() -> None:
+            result = remote_key.apply_patch()
+
+            def _report() -> None:
+                try:
+                    if result.get("ok"):
+                        message = str(result.get("message") or "机身拍照键补丁已启用")
+                        self._log.log(message, "success")
+                        backup_dir = result.get("backup_dir")
+                        if backup_dir:
+                            self._log.log(f"原文件已备份到：{backup_dir}", "muted")
+                        self.set_status(message, "success", 5000)
+                    else:
+                        message = str(result.get("message") or "未知错误")
+                        self._log.log(f"启用机身拍照键模拟失败：{message}", "error")
+                        self.set_status("启用失败（详见日志）", "error", 4000)
+                        common.show_warning(self, "启用失败", message)
+                finally:
+                    self._refresh_remote_state()
+
+            self._ui(_report)
+
+        threading.Thread(target=_worker, name="remote-key-apply", daemon=True).start()
+
+    def _on_remote_restore_click(self) -> None:
+        if not common.ask_yes_no(
+            self,
+            "恢复原版通信模块",
+            "将把 EasiCamera.Communication.dll 恢复为原版（同样自动备份当前文件）。\n"
+            "恢复后一键相机回到 UI 自动化触发，需要重启 EasiCamera 生效。\n\n继续？",
+        ):
+            return
+        try:
+            self._remote_restore_button.configure(state="disabled")
+        except tk.TclError:
+            pass
+        self._log.log("正在恢复原版 Communication.dll…", "info")
+
+        def _worker() -> None:
+            result = remote_key.restore_patch()
+
+            def _report() -> None:
+                try:
+                    if result.get("ok"):
+                        message = str(result.get("message") or "已恢复")
+                        self._log.log(message, "success")
+                        self.set_status(message, "success", 4000)
+                    else:
+                        message = str(result.get("message") or "未知错误")
+                        self._log.log(f"恢复失败：{message}", "error")
+                        common.show_warning(self, "恢复失败", message)
+                finally:
+                    self._refresh_remote_state()
+
+            self._ui(_report)
+
+        threading.Thread(target=_worker, name="remote-key-restore", daemon=True).start()
 
     def _on_probe_click(self) -> None:
         """检测 EasiCamera 拍照按钮是否可被 UI 自动化定位（不实际点击）。"""

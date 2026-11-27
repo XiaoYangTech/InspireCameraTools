@@ -15,7 +15,7 @@ Windows 桌面端「希沃视频展台（EasiCamera）」辅助工具，基于 P
 | **状态调试** | 通过 HID（hid.dll / SetupAPI，纯 ctypes 实现）枚举希沃展台接口；查询/开关补光灯（多档亮度）、控制触摸指示灯、查询 MCU 版本；实时监听机身按键与原始 HID 帧并自动应答心跳。 |
 | **历史版本下载** | 从希沃官方软件包接口拉取 Windows 版本列表（按发布时间倒序），支持版本搜索、断点续传下载、下载进度展示、打开下载目录。 |
 | **破坏自动更新** | 检测并阻止 EasiCamera 自动升级覆盖补丁（更新器文件、专属计划任务/服务、更新缓存等），支持一键还原；需要管理员权限时会明确提示。 |
-| **一键相机** | 监听展台机身补光灯按键（HID 帧 `BB CC 05` / `BB CC 02`），触发时通过 Windows UI Automation 直接点击 EasiCamera 的「拍照」按钮（与机身拍照键最终执行同一 `ECCommands.CaptureImage`，无需键盘快捷键、不写 HID）。支持 800ms 防抖与开机自启（后台模式），页面可「检测拍照按钮」诊断。 |
+| **一键相机** | 监听展台机身补光灯按键（HID 帧 `BB CC 05` / `BB CC 02`）；**优先通过 EasiCamera 内部 `.NET Remoting` 通道模拟机身拍照键 `Key5`**（与 Guardian 转发按键同一路径，需先启用通信模块 1 字节补丁并重启 EasiCamera），未启用时回退 Windows UI Automation 点击「拍照」按钮。支持 800ms 防抖、开机自启（后台模式）、补丁启用/恢复与「检测拍照按钮」诊断。 |
 | **设置与关于** | 含「亿方智云（更新与公告）」：匿名统计开关、手动检查更新、设备标识； EasiCamera 安装目录探测/手选、数据/日志/下载目录快捷打开、主题与 DPI 缩放信息、版本号与免责声明。 |
 
 界面风格：ttkbootstrap `bootstrap-light` 主题（Bootstrap 5 配色，`#0d6efd` / `#6c757d`），
@@ -124,11 +124,18 @@ VID 兜底识别 `vid_1ff7` / `vid_254a`；机型白名单见 `core/hid.py::MODE
 
 ### 一键相机使用说明
 
-1. 连接希沃展台并打开 EasiCamera 拍照界面（保持 EasiCamera 在前台）；
-2. 打开「一键相机」开关（可同时开启开机自启）；
-3. 按下展台机身上的补光灯按键即可触发目标按键完成拍照。
+1. 连接希沃展台并打开 EasiCamera（连接展台后进入拍照界面）；
+2. 在「一键相机」页的「机身拍照键模拟（推荐）」中点「启用/修复」，按提示退出 EasiCamera 后打补丁，
+   打完重启 EasiCamera（补丁自动备份，可「恢复原版通信模块」）；
+3. 打开「一键相机」开关（可同时开启开机自启）；
+4. 按下展台机身上的补光灯按键即可触发拍照：日志会显示「已模拟机身拍照键 Key5」；
+   若补丁未启用/未重启/无展台，则自动回退 UI 自动化并在日志中注明原因。
 
-注意：同一按键 800ms 内只触发一次；若 EasiCamera/Guardian 同时占用展台 HID，可能收不到输入帧。
+说明：
+
+- 机身键模拟通过 EasiCamera 内部 IPC 发送 `Key5`（Guardian 转发机身拍照键的同一入口），不依赖窗口焦点；
+- 同一按键 800ms 内只触发一次（防抖）；
+- HID 只读监听，不占设备，不受 EasiCamera/Guardian 同时读取影响。
 
 ---
 
@@ -168,7 +175,7 @@ python -m core.cli restore --main <Main目录> --backup <备份目录>
 - 补丁规则只对规则文件中登记的精确版本有限；官方升级后需重新定位偏移。
 - 「破坏自动更新」与部分注册表/服务操作需要管理员权限，普通权限下会提示。
 - 历史版本下载依赖希沃官方公开接口，接口变更或网络受限时页面会提示失败并可重试。
-- 一键相机通过注入键盘事件实现，仅在 EasiCamera 前台且处于拍照界面时有效。
+- 一键相机默认回退的 UI 自动化在 EasiCamera 窗口状态变化时可能不稳定；建议启用「机身拍照键模拟」补丁（需重启 EasiCamera）。
 
 ---
 
@@ -194,3 +201,11 @@ python -m core.cli restore --main <Main目录> --backup <备份目录>
 
 - GitHub Releases: <https://github.com/XiaoYangTech/InspireCameraTools/releases>
 - CNB Releases: <https://cnb.cool/InspireWorks/InspireCameraTools/-/releases>
+
+
+---
+
+## 许可证
+
+本应用（亿方展台管家 / InspireCameraTools）以 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见仓库根目录 `LICENSE`。
+`seewo-easicamera-analysis/` 上游分析内容为 MIT，保留署名；希沃 EasiCamera 程序文件版权归希沃（CVTE）所有，本仓库不包含这些文件。

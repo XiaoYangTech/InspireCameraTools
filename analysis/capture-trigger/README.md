@@ -104,3 +104,54 @@ python main.py --page camera          REM 直接打开一键相机页（截图/�
 2. UIA 只能点击**当前渲染出的**界面；若 EasiCamera 最小化到托盘且未创建窗口，会提示未找到窗口。
 3. Remoting 备用通道受 25 秒门控，仅作诊断；`Key5` 是四个版本服务端 `HandleCameraHidMessage` 中映射到 `CaptureImage` 的 HidMessage 值（代码证据），真机仍以 UIA 为准。
 4. 相机页面显示「延时拍照」等按钮已排除，避免误触。
+
+
+---
+
+## 五、2026-11-27 更新：解除 25 秒门控，IPC 模拟机身拍照键成为主路径
+
+真机反馈 UIA 点击「拍照」按钮**时好时坏**（EasiCamera 窗口状态/焦点变化时 Invoke 不稳定）。
+按用户要求改为「模拟机身拍照键」，重新审查了 Remoting 通道，并加了一个 1 字节补丁解除门控。
+
+### 5.1 原理
+
+`RemotingNotifyCamera.TimerOnTick` 的 IL：
+
+```
+ldarg.0; ldc.i4.0; stfld _needNotify; ldarg.0; ldfld _timer; callvirt Timer.Stop()
+```
+
+把 `ldc.i4.0` (0x16) 改成 `ldc.i4.1` (0x17)：25 秒定时器到点后 `_needNotify` 保持 `true` 并停止定时器，
+通知门控永久放行。之后 `Notify(pid, vid, "Key5")` 与 Guardian 转发机身拍照键走**完全相同**的路径：
+`CommonHidComponent.HandleCameraHidMessage` → `ECCommands.CaptureImage`。
+
+物理按键与注入同时到达时不会双拍：拍照动作内部用 `LastKeyPressed/CanExecute` 冷却
+（`private void \u0001()` 里 `if (\u0001(1) && CommandHelper.CanCaptureImage())`），第二次进入被冷却丢弃。
+
+### 5.2 四版本补丁数据（文件偏移为 `ldc.i4.0` 操作数在 DLL 文件中的偏移）
+
+| 版本 | Communication.dll 原版 SHA-256 | 补丁偏移 | 补丁后 SHA-256 |
+|---|---|---|---|
+| 2.0.10.3816 | `a6ae0ee0…20a63` | `0x28DE` | `d049b2f6…e7a08b4` |
+| 2.0.10.4087 | `53fc95db…6a8d350` | `0x2946` | `6be0c576…cd5a0a` |
+| 2.0.10.4229 | `c353386d…42f4d7` | `0x29BA` | `ff685292…bb2514` |
+| 2.1.0.4419 | `8f8adc68…2105aa9` | `0x29BA` | `bc1a1a98…41ffe5` |
+
+实现见 `InspireCameraTools/core/remote_key.py`（含备份/校验/一键恢复）。
+
+### 5.3 验证
+
+1. **反编译验证**：ILSpy 反编译补丁后的四个版本，`TimerOnTick` 均显示 `_needNotify = true;`；
+2. **运行时验证**：用 .NET 反射加载原版/补丁 DLL，反射调用 `TimerOnTick` 后读取私有字段：
+   - 原版四版本：`needNotify=False`；
+   - 补丁版四版本：`needNotify=True`；
+   - 同版本另一个候选偏移（非 TimerOnTick）补丁后仍为 `False`，确认偏移正确。
+3. **未验证**：无展台硬件，未验证真实拍照动作本身；但 IPC 路径与 Guardian 转发按键一致。
+
+### 5.4 客户端行为
+
+- 一键相机页新增「机身拍照键模拟（推荐）」：检测版本/补丁状态，一键启用/恢复（自动备份，
+  要求 EasiCamera 完全退出；`remote_key_patch_ts` + 进程启动时间判断是否需要重启）；
+- 触发优先走 IPC（`Key5`），未启用/待重启/失败时自动回退 UIA，并在日志写明原因；
+- 同时修复了后台线程 → UI 回调在部分场景静默丢失的问题（`app/common.py` 改为全局主线程分发器，
+  `MainWindow` 启动时创建），日志/状态更新不再偶发不显示。

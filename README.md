@@ -13,7 +13,7 @@
 - **CNB Releases**：<https://cnb.cool/InspireWorks/InspireCameraTools/-/releases>
 - **源码仓库**：[GitHub](https://github.com/XiaoYangTech/InspireCameraTools) · [CNB](https://cnb.cool/InspireWorks/InspireCameraTools)
 
-当前版本 **v1.1.0**：`InspireCameraTools-1.1.0-win64.zip`（Windows 免安装单目录版，SHA-256 见同 Release 的 `SHA256SUMS.txt`）。
+当前版本 **v1.2.0**：`InspireCameraTools-1.2.0-win64.zip`（Windows 免安装单目录版，SHA-256 见同 Release 的 `SHA256SUMS.txt`）。
 
 ## 1. 目录结构
 
@@ -60,7 +60,7 @@ dist\InspireCameraTools\InspireCameraTools.exe
 | **状态调试** | 展台 HID 设备枚举、开灯（亮度档）、关灯、查询灯态、触摸灯开/关/闪、原始帧日志、物理按键事件、心跳应答 |
 | **历史版本下载** | 从「希沃软件历史版本搜集」API 拉取 EasiCamera 全部 Windows 历史版本（97 条/50 Windows），表格展示、搜索、断点下载、打开目录 |
 | **破坏自动更新** | 检测更新器文件/专属计划任务/服务/更新缓存/防火墙/hosts；执行=重命名本产品更新器+清理专属缓存+禁用专属任务/服务（不触碰共享 EasiUpdate 服务与主程序）；可还原；需管理员时明确提示 |
-| **一键相机** | 开机自启（HKCU Run，仅用户点击时写入）+ 后台监听展台 HID：按下机身**开关灯按键**后，用 **UI 自动化直接触发 EasiCamera 的「拍照」按钮**（等效机身拍照键/`ECCommands.CaptureImage`，无需键盘快捷键、不写 HID、不与希沃进程抢设备；800ms 防抖；页面可「检测拍照按钮」诊断） |
+| **一键相机** | 开机自启（HKCU Run，仅用户点击时写入）+ 后台监听展台 HID：按下机身**开关灯按键**后，**优先通过 EasiCamera 内部 IPC 模拟机身拍照键（`RemotingNotifyCamera` → `HandleCameraHidMessage(pid,vid,"Key5")` → `ECCommands.CaptureImage`）**，与 Guardian 转发机身按键同一条代码路径；可一键启用「通信模块补丁」解除 25 秒门控；未启用时回退 UI 自动化点击「拍照」按钮（800ms 防抖；页面含补丁状态/恢复原版/「检测拍照按钮」诊断） |
 | **设置与关于** | 安装目录探测/手选、数据与日志目录、主题/缩放信息、版本、**亿方智云**（手动检查更新、匿名统计开关、设备标识）、免责声明 |
 
 ## 3. 一键补丁：支持的版本与功能矩阵
@@ -119,14 +119,24 @@ python analysis\4229_4419\verify_rules.py     REM 17 项检查
 - 原始 `extracted/` 文件哈希全程校验未变（含一次误写事故的复验：内容已还原）。
 - 应用 `--smoke-test`/页面遍历、打包产物启动验证见 `analysis/app-shots/`。
 
-### 一键相机：为什么不是"发快捷键"
+### 一键相机：模拟机身拍照键（IPC 优先，UIA 回退）
 
-EasiCamera 没有拍照快捷键。程序改为在按下展台机身开关灯键后，通过 Windows UI Automation
-找到 EasiCamera 的「拍照」工具栏按钮并 Invoke（与按机身拍照键最终执行同一个
-`ECCommands.CaptureImage`）；EasiCamera 工具栏按钮在 UIA 控制视图里没有名字，程序用
-Raw 视图取按钮内 `TextBlock`（“拍照”）再找可 Invoke 的按钮祖先，已在本机真实 EasiCamera 进程
-（解包版 2.0.10.4087）上实测 `capture` 返回 `uia-invoke` 成功。全程不写 HID、不抢设备，
-也不依赖窗口焦点；HID 仅用于只读监听灯键。详见 [analysis/capture-trigger/README.md](analysis/capture-trigger/README.md)。
+EasiCamera 没有拍照快捷键。最初版本通过 UIA 点击「拍照」按钮，但真机反馈"时好时坏"（窗口状态/焦点变化时
+UIA 调用不稳定）。v1.2.0 起改为**直接模拟机身的拍照键通知**：
+
+- EasiCamera 进程内有一个 `.NET Remoting` 对象 `RemotingNotifyCamera`，Guardian 转发机身按键用的就是它：
+  `Notify(pid, vid, "Key5")` → `CommonHidComponent.HandleCameraHidMessage` → `ECCommands.CaptureImage`；
+- 它有一个 **25 秒 `_needNotify` 门控**（启动 25 秒后静默忽略所有通知）。程序可给
+  `EasiCamera.Communication.dll` 打 **1 字节补丁**（`TimerOnTick` 中 `ldc.i4.0` → `ldc.i4.1`，令门控永久放行），
+  自动备份、可一键恢复；打完后重启 EasiCamera 生效；
+- 触发时程序读取当前展台 HID 的 VID/PID，调用上述 IPC 发送 `Key5`，与物理拍照键走**完全相同**的代码路径，
+  不依赖窗口焦点/UIA 树；物理按键与注入同时到达时由 EasiCamera 自身的按键冷却去重，不会双拍；
+- 未启用补丁/未重启/无展台时自动回退 UIA（并在日志说明原因）。全程不写 HID、不抢设备，
+  HID 仅用于只读监听灯键。
+
+补丁覆盖 3816 / 4087 / 4229 / 4419 四个版本，偏移与补丁后 SHA-256 逐版本登记（见
+`core/remote_key.py`），并已用 .NET 反射运行时验证：原版 `TimerOnTick` 后 `_needNotify=False`，
+补丁版为 `True`。详见 [analysis/capture-trigger/README.md](analysis/capture-trigger/README.md)。
 
 ## 4.1 亿方智云（InspireWorksCloud）接入
 
@@ -146,12 +156,20 @@ Raw 视图取按钮内 `TextBlock`（“拍照”）再找可 Invoke 的按钮�
 - 本机已下载并核对：2.0.10.3816（140,148,216 B）、2.0.10.4087（141,016,888 B）、2.0.10.4229（145,097,192 B）、2.1.0.4419（149,475,088 B）。
 
 ## 6. 上游分析与工具
-- 上游仓库：`seewo-easicamera-analysis/`（克隆自 `github.com/XiaoYangTech/seewo-easicamera-analysis`，MIT/学习用途），含 HID 灯光协议、VID/PID 白名单、登录/第三方展台限制、AI/OCR 入口、国产化冻结逻辑的分析报告与原型补丁脚本。
+- 上游仓库：`seewo-easicamera-analysis/`（克隆自 `github.com/XiaoYangTech/seewo-easicamera-analysis`，**MIT**，学习用途），含 HID 灯光协议、VID/PID 白名单、登录/第三方展台限制、AI/OCR 入口、国产化冻结逻辑的分析报告与原型补丁脚本。上游 MIT 内容在本仓库中保留署名，并与本仓库的 GPL-3.0 兼容。
 - 本仓库在其基础上新增：`2.0.10.4087` 与 `2.0.10.3816` 两个版本的完整逆向（OCR/英文批改等）、4229/4419 规则移植（哈希逐字节核对）、补丁引擎、桌面应用、破坏自动更新模块。
 
 ## 7. 已知限制
 - 全部补丁为**静态分析 + 字节/IL 反编译验证**，未在真机验证；界面效果、第三方展台扫描成像、登录按钮消失等需真机确认。
 - 软件升级/重装会覆盖已打补丁的 DLL，并恢复更新器文件；需重跑补丁与"破坏自动更新"。
 - 历史版本下载依赖第三方站点签名直链，链接过期时以站点/官方最新渠道为准。
-- 「一键相机」与「状态调试」需要实际展台 HID 设备（无硬件时显示未连接）。
+- 「一键相机」与「状态调试」需要实际展台 HID 设备（无硬件时显示未连接）；机身键模拟需先启用 Communication.dll 补丁并重启 EasiCamera，未启用时回退 UI 自动化（窗口状态变化时可能不稳定）。
 - 部分功能（修复安装/手动双击官方安装包升级）无法在不破坏系统的前提下彻底阻止。
+
+
+## 8. 许可证
+
+- 本仓库（亿方展台管家 / InspireCameraTools）整体以 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见 [LICENSE](LICENSE)。
+- `seewo-easicamera-analysis/` 上游分析内容为 **MIT**（版权归原作者），在本仓库中保留署名；MIT 与 GPL-3.0 兼容。
+- 希沃 EasiCamera 安装包、程序文件、界面资源等版权归希沃（CVTE）所有，本仓库不包含这些文件；补丁仅提供字节级修改规则，供个人学习与互操作研究使用。
+- 历史版本下载页仅展示官方/公开接口提供的下载链接，安装包版权归原厂商所有。

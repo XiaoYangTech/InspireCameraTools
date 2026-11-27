@@ -148,3 +148,22 @@ dist\InspireCameraTools\InspireCameraTools.exe
 3. 修复界面滚轮：`app/common.py::ScrollFrame` 由 `<Enter>` + `bind_all` 改为递归给内容区全部子控件绑定 `<MouseWheel>`（内容变化自动重绑），
    解决「不先拖滚动条滚轮就无效」的问题；在进程内验证 125 个控件已绑定、滚轮事件可立即滚动，且跳过 Text/Listbox/Treeview 保留其原生滚动；
 4. 版本升至 **1.1.1**，重新打包并重新发布 GitHub / CNB Release（附 zip + SHA256SUMS）。
+
+
+## 十一、v1.2.0：模拟机身拍照键 + GPL-3.0（2026-11-27）
+
+真机反馈 UIA 触发拍照「时好时坏」，改为优先走 EasiCamera 内部 IPC 模拟机身拍照键：
+
+- **补丁**：`EasiCamera.Communication.dll` 的 `RemotingNotifyCamera.TimerOnTick` 中
+  `ldc.i4.0` → `ldc.i4.1`（1 字节），解除 25 秒 `_needNotify` 门控；3816/4087/4229/4419 四版本偏移与
+  补丁前后 SHA-256 已登记（`core/remote_key.py`），自动备份、可一键恢复；
+- **触发**：读取展台 HID 的 VID/PID，通过 `.NET Remoting` 发送 `Key5`（与 Guardian 转发机身拍照键同路径），
+  不依赖 UIA/窗口焦点；未启用/待重启时回退 UIA；
+- **验证**：ILSpy 反编译四版本 `_needNotify = true`；.NET 反射运行时调用 `TimerOnTick` 后，
+  原版 `False`、补丁版 `True`；
+- **顺带修复**：`app/common.py` 后台线程 → UI 回调在部分场景静默丢失（改为主线程创建全局分发器），
+  影响拍照日志/状态刷新的可靠性；
+- **许可证**：仓库由 MIT 改为 **GPL-3.0**（上游分析内容 MIT 保留署名，MIT→GPL 兼容）；
+- 版本 **1.2.0**；删除旧 Release（v1.1.0/v1.1.1）后重新发布。
+
+测试：新增 `tests/test_remote_key.py`（6 个用例）；全套 **87** 个单测通过；自检/打包 smoke 通过。

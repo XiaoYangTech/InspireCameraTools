@@ -184,6 +184,14 @@ class SettingsPage(BasePage):
             font=theme.font(10),
             anchor="w",
         ).pack(anchor="w", pady=(2, 0))
+        tk.Label(
+            text_box,
+            text="开源协议：GNU General Public License v3.0（GPL-3.0）",
+            bg=theme.WHITE,
+            fg=theme.MUTED,
+            font=theme.font(9),
+            anchor="w",
+        ).pack(anchor="w", pady=(2, 0))
         buttons = tk.Frame(card.body, bg=theme.WHITE)
         buttons.pack(fill="x", pady=(theme.px(12), 0))
         tb.Button(

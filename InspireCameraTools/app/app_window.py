@@ -103,6 +103,8 @@ class MainWindow(tb.Window):
 
         self._setup_dpi_and_style()
         self._setup_window()
+        # 主线程提前创建公共 UI 分发器（后台线程回调统一走它）
+        common.ensure_ui_dispatcher(self)
         self._build_ui()
         self._resume_camera_if_needed()
         # 亿方智云：启动弹窗公告 / 手动更新检查 / 匿名上报（后台线程，失败静默）
