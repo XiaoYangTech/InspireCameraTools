@@ -34,7 +34,7 @@ D:\开发\SeewoCamera
 │   └── app-shots/               # 应用页面截图
 ├── installers/                  # 官方安装包（4 个版本，仅本地分析用，不随仓库分发）
 ├── extracted/                   # 7-Zip 解包目录（Main\ 应用文件）
-├── seewo-easicamera-analysis/   # 上游分析仓库（XiaoYangTech/seewo-easicamera-analysis）
+├── seewo-easicamera-analysis/   # 本地分析工作目录（已 .gitignore）
 └── .tools/                      # ILSpy CLI、7-Zip 等工具
 ```
 
@@ -80,7 +80,7 @@ dist\InspireCameraTools\InspireCameraTools.exe
 
 > `—` = 该版本静态分析确认不存在对应入口/逻辑（UI 会置灰并显示原因），不是"未实现"。
 
-> 2026-11-14 修复：`hide_login`（2.1.0.4419）原先只打上游构造函数一处，会被功能模块切换逻辑重新设为可见；现追加第二处 IL 补丁（`0x1EE0C: 0x17→0x16`），并在解包版 EasiCamera 上真机复现验证登录/头像按钮彻底隐藏。2.0.10.4087 的规则原本就包含两处补丁。
+> 2026-11-14 修复：`hide_login`（2.1.0.4419）原先只打构造函数一处，会被功能模块切换逻辑重新设为可见；现追加第二处 IL 补丁（`0x1EE0C: 0x17→0x16`），并在解包版 EasiCamera 上真机复现验证登录/头像按钮彻底隐藏。2.0.10.4087 的规则原本就包含两处补丁。
 
 ### 用户点名功能的核心结论
 1. **2.0.10.4087（20240912 安装包）去除 OCR 按钮**：
@@ -134,9 +134,11 @@ UIA 调用不稳定）。v1.2.0 起改为**直接模拟机身的拍照键通知*
 - 未启用补丁/未重启/无展台时自动回退 UIA（并在日志说明原因）。全程不写 HID、不抢设备，
   HID 仅用于只读监听灯键。
 
-补丁覆盖 3816 / 4087 / 4229 / 4419 四个版本，偏移与补丁后 SHA-256 逐版本登记（见
-`core/remote_key.py`），并已用 .NET 反射运行时验证：原版 `TimerOnTick` 后 `_needNotify=False`，
-补丁版为 `True`。详见 [analysis/capture-trigger/README.md](analysis/capture-trigger/README.md)。
+补丁点采用**启发式定位**（`core/dotnet_meta.py` 解析 .NET 元数据找 `_needNotify` 字段，再按
+IL 字节模式定位 `TimerOnTick` 的 `ldc.i4.0`），不依赖版本号或文件哈希白名单：任意版本只要
+IL 结构匹配即可识别并修补（四个已知版本仅作为回归样例）。并已用 .NET 反射运行时验证：
+原版 `TimerOnTick` 后 `_needNotify=False`，补丁版为 `True`。详见
+[analysis/capture-trigger/README.md](analysis/capture-trigger/README.md)。
 
 ## 4.1 亿方智云（InspireWorksCloud）接入
 
@@ -155,8 +157,8 @@ UIA 调用不稳定）。v1.2.0 起改为**直接模拟机身的拍照键通知*
   → `data.<uid>.softInfos`：版本号/`vtype`/大小/发布时间/官方 `downloadUrl`（带签名直链）
 - 本机已下载并核对：2.0.10.3816（140,148,216 B）、2.0.10.4087（141,016,888 B）、2.0.10.4229（145,097,192 B）、2.1.0.4419（149,475,088 B）。
 
-## 6. 上游分析与工具
-- 上游仓库：`seewo-easicamera-analysis/`（克隆自 `github.com/XiaoYangTech/seewo-easicamera-analysis`，**MIT**，学习用途），含 HID 灯光协议、VID/PID 白名单、登录/第三方展台限制、AI/OCR 入口、国产化冻结逻辑的分析报告与原型补丁脚本。上游 MIT 内容在本仓库中保留署名，并与本仓库的 GPL-3.0 兼容。
+## 6. 分析与工具
+- `seewo-easicamera-analysis/`：本地分析工作目录（已 .gitignore），含 HID 灯光协议、VID/PID 白名单、登录/第三方展台限制、AI/OCR 入口、国产化冻结逻辑的分析报告与原型补丁脚本。
 - 本仓库在其基础上新增：`2.0.10.4087` 与 `2.0.10.3816` 两个版本的完整逆向（OCR/英文批改等）、4229/4419 规则移植（哈希逐字节核对）、补丁引擎、桌面应用、破坏自动更新模块。
 
 ## 7. 已知限制
@@ -170,6 +172,6 @@ UIA 调用不稳定）。v1.2.0 起改为**直接模拟机身的拍照键通知*
 ## 8. 许可证
 
 - 本仓库（亿方展台管家 / InspireCameraTools）整体以 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见 [LICENSE](LICENSE)。
-- `seewo-easicamera-analysis/` 上游分析内容为 **MIT**（版权归原作者），在本仓库中保留署名；MIT 与 GPL-3.0 兼容。
+- `seewo-easicamera-analysis/` 本仓库代码统一以 GPL-3.0 发布。
 - 希沃 EasiCamera 安装包、程序文件、界面资源等版权归希沃（CVTE）所有，本仓库不包含这些文件；补丁仅提供字节级修改规则，供个人学习与互操作研究使用。
 - 历史版本下载页仅展示官方/公开接口提供的下载链接，安装包版权归原厂商所有。

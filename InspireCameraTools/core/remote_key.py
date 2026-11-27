@@ -1,33 +1,27 @@
-"""模拟机身拍照键：解除 EasiCamera.Communication.dll 的 Remoting 通知门控。
+"""模拟机身拍照键：启发式定位并解除 EasiCamera 的 Remoting 通知门控。
 
 背景
 ----
-`EasiCameraGuardian.exe` 会把机身的 HID 按键帧转发到 `EasiCamera.exe` 进程内的
+``EasiCameraGuardian.exe`` 会把机身的 HID 按键帧转发到 ``EasiCamera.exe`` 进程内的
 ``.NET Remoting`` 对象 ``e3950283-80cf-4a97-a569-e6110b6e9b82/RemotingNotifyCamera``，
 由它调用 ``CommonHidComponent.HandleCameraHidMessage(pid, vid, "Key5")`` 执行拍照。
-但 ``RemotingNotifyCamera`` 构造函数启动一个 25 秒定时器，到点把 ``_needNotify``
-设为 ``false``，之后 ``Notify`` 变成静默空操作 —— 这就是「运行期无法模拟机身按键」的根因。
+但 ``RemotingNotifyCamera`` 启动 25 秒后会把 ``_needNotify`` 置为 ``false``，之后通知被静默丢弃。
 
 补丁
 ----
-``RemotingNotifyCamera.TimerOnTick`` 的 IL 是::
+``RemotingNotifyCamera.TimerOnTick`` 的 IL：``ldarg.0; ldc.i4.0; stfld _needNotify; ...``
+把 ``ldc.i4.0`` (0x16) 改为 ``ldc.i4.1`` (0x17)，定时器到点后 ``_needNotify`` 反而保持
+``true``，通知门控永久放行。等长 1 字节替换。
 
-    ldarg.0; ldc.i4.0; stfld _needNotify; ldarg.0; ldfld _timer; callvirt Timer.Stop()
+启发式定位（不依赖版本号）
+--------------------------
+1. 解析 PE/.NET 元数据，找到字段 ``_needNotify``（找不到时用包含 ``neednotify`` 的名字）；
+2. 在 IL 字节中搜索 ``02 16 7D <field_token> 02 7B ...``（或已补丁的 ``02 17``）；
+3. 元数据解析失败时，回退到按 IL 结构（ldarg.0/ldc.i4/ldfld/callvirt/ret 窗口）找唯一候选。
 
-把 ``ldc.i4.0`` (0x16) 改为 ``ldc.i4.1`` (0x17)，定时器到点后 ``_needNotify`` 反而变为
-``true`` 并停止定时器，通知门控**永久放行**。等长 1 字节替换，四个版本偏移不同（见 ``PATCHES``）。
-
-安全性（静态分析结论）
-----------------------
-- 物理按键走同一条 ``HandleCameraHidMessage`` 动作链，每个动作内部还有 ``LastKeyPressed/CanExecute``
-  冷却（如拍照：``\\u0001(1)``），因此 Guardian 转发与主程序直读同一次按键时第二次会被冷却丢弃，
-  不会双拍；
-- 补丁只影响 Remoting 通知门控，不改变 HID 协议、不写设备、不改变其它业务逻辑。
-
-注意
-----
-补丁修改的是磁盘上的 DLL，EasiCamera 正在运行时 DLL 已加载，必须**重启 EasiCamera** 才生效；
-本模块用 ``remote_key_patch_ts`` 记录打补丁时间，并检查 EasiCamera 进程启动时间来判断是否已生效。
+四个已知版本只作为回归样例，不再作为允许列表；任意版本只要结构匹配即可识别。
+安全性：物理按键与注入走同一条动作链，动作内部有 ``LastKeyPressed/CanExecute`` 冷去重，不会双拍；
+补丁只改一个字节，自动备份、可一键恢复。
 """
 
 from __future__ import annotations
@@ -37,9 +31,9 @@ import logging
 import os
 import time
 from ctypes import wintypes
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
-from . import capture_trigger, hid, patch_engine, settings, sysinfo
+from . import capture_trigger, dotnet_meta, hid, patch_engine, settings, sysinfo
 
 log = logging.getLogger(__name__)
 
@@ -49,31 +43,10 @@ FILE_NAME = "EasiCamera.Communication.dll"
 EXPECTED_BYTE = 0x16
 PATCHED_BYTE = 0x17
 
-#: 各版本补丁点（文件偏移 = TimerOnTick 内 ``ldc.i4.0`` 操作数在文件中的偏移）
-PATCHES: dict[str, dict] = {
-    "2.0.10.3816": {
-        "offset": 0x28DE,
-        "original_sha256": "a6ae0ee03ba60eb2eba1c4a9e5358266c1039f29a06cf5ba2045312eb2520a63",
-        "patched_sha256": "d049b2f62b404e1bdb70903b7c1b97f394d5cdd7202d2848cf850f1cee7a08b4",
-    },
-    "2.0.10.4087": {
-        "offset": 0x2946,
-        "original_sha256": "53fc95db0c2d6048b0d21aaad9719f50bc5123869389311f61e22af6c6a8d350",
-        "patched_sha256": "6be0c576d6a8654c88b92650f4ce423bf0e98f0f273dc1d4b00f93fd05cd5a0a",
-    },
-    "2.0.10.4229": {
-        "offset": 0x29BA,
-        "original_sha256": "c353386d6cfa8166644a85f20757277f8959a94e72ce843e6437a59d6642f4d7",
-        "patched_sha256": "ff68529231e5eed28f4342df8364fc7e684a1229e2073bea3984c5b229bb2514",
-    },
-    "2.1.0.4419": {
-        "offset": 0x29BA,
-        "original_sha256": "8f8adc68eb0a26df895696c348670d54a85704a27586227785876a2242105aa9",
-        "patched_sha256": "bc1a1a98fff0f14baeed3b9f54f73b25cf65e5ad34028869191519c44841ffe5",
-    },
-}
+#: 已知版本样例（仅用于展示与回归验证，不限制可修补版本）
+KNOWN_TARGETS = dotnet_meta.KNOWN_TARGETS
+PATCHES = KNOWN_TARGETS  # 兼容旧代码/测试中的命名
 
-#: 供 UI 展示的补丁说明
 DESCRIPTION = "解除 EasiCamera 内部通知门控，让一键相机可以模拟机身拍照键（Key5）"
 
 
@@ -91,6 +64,10 @@ class RemoteKeyState:
     patch_ts: float = 0.0
     pending_restart: bool = False
     ready: bool = False
+    # 启发式定位结果
+    offset: int | None = None
+    field_token: int | None = None
+    mode: str = ""
 
     @property
     def installed(self) -> bool:
@@ -104,13 +81,17 @@ class RemoteKeyState:
             return "已启用（等待重启 EasiCamera）"
         return "UI 自动化（备用）"
 
+    @property
+    def offset_text(self) -> str:
+        return f"0x{self.offset:X}" if self.offset else "auto"
+
 
 def supported_versions() -> tuple[str, ...]:
-    return tuple(PATCHES.keys())
+    return tuple(KNOWN_TARGETS.keys())
 
 
 def rule_for_version(version: str | None) -> dict | None:
-    return PATCHES.get(str(version or "")) if version else None
+    return KNOWN_TARGETS.get(str(version or "")) if version else None
 
 
 # ---------------------------------------------------------------------------
@@ -192,10 +173,7 @@ def process_start_times(name: str = "EasiCamera.exe") -> list[float]:
 # 状态检测
 # ---------------------------------------------------------------------------
 def resolve_main_dir(explicit: str | None = None) -> str | None:
-    """解析 EasiCamera Main 目录（优先设置里的 install_dir）。
-
-    如果显式传入的目录里已经有 ``EasiCamera.Communication.dll``，直接采用（便于测试/便携版）。
-    """
+    """解析 EasiCamera Main 目录（优先设置里的 install_dir）。"""
     try:
         candidate = str(explicit or settings.get("install_dir") or "").strip() or None
         if candidate:
@@ -213,8 +191,15 @@ def _read_bytes(path: str) -> bytes:
         return fh.read()
 
 
+def _version_by_hash(sha: str) -> str | None:
+    for version, rule in KNOWN_TARGETS.items():
+        if sha == rule["original_sha256"] or sha == rule["patched_sha256"]:
+            return version
+    return None
+
+
 def detect(main_dir: str | None = None) -> RemoteKeyState:
-    """检测目标版本与补丁状态（只读，不做任何写操作）。"""
+    """启发式检测 Communication.dll 是否可修补 / 已修补（只读）。"""
     directory = resolve_main_dir(main_dir)
     if not directory:
         return RemoteKeyState(state="missing", message="未找到 EasiCamera 安装目录")
@@ -225,46 +210,56 @@ def detect(main_dir: str | None = None) -> RemoteKeyState:
         data = _read_bytes(path)
     except OSError as exc:
         return RemoteKeyState(main_dir=directory, file_path=path, state="unknown", message=f"读取失败：{exc}")
+
+    target = dotnet_meta.locate_target(data)
+    if target is None:
+        return RemoteKeyState(
+            main_dir=directory,
+            file_path=path,
+            state="unsupported",
+            message="未在 Communication.dll 中找到可修补的 TimerOnTick 门控（版本差异过大）",
+        )
+
     sha = patch_engine.sha256_bytes(data)
-    version = None
-    changed = False
-    for ver, rule in PATCHES.items():
-        if sha == rule["patched_sha256"]:
-            version, changed = ver, True
-            break
-        if sha == rule["original_sha256"]:
-            version = ver
-            break
+    version = _version_by_hash(sha)
     running_names = sysinfo.find_easicamera_processes()
     running = "EasiCamera.exe" in running_names
     starts = process_start_times("EasiCamera.exe") if running else []
     process_start = max(starts) if starts else None
     patch_ts = float(settings.get("remote_key_patch_ts") or 0.0)
-    pending = bool(changed and running and process_start and patch_ts and process_start < patch_ts - 2)
+    pending = bool(target.patched and running and process_start and patch_ts and process_start < patch_ts - 2)
+    if target.patched:
+        message = "机身拍照键补丁已启用（自动识别）" + ("（需重启 EasiCamera 生效）" if pending else "")
+    else:
+        message = f"可自动识别补丁点（偏移 {hex(target.offset)}），未启用；一键相机当前回退 UI 自动化"
     state = RemoteKeyState(
         main_dir=directory,
         file_path=path,
         version=version,
-        state="patched" if changed else ("original" if version else "unknown"),
-        message="",
+        state="patched" if target.patched else "original",
+        message=message,
         running=running,
         process_start=process_start,
         patch_ts=patch_ts,
         pending_restart=pending,
-        ready=bool(changed and version and not pending),
+        ready=bool(target.patched and not pending),
+        offset=target.offset,
+        field_token=target.field_token,
+        mode=target.mode,
     )
-    if not version:
-        state.message = "当前 Communication.dll 版本不在支持列表中"
-    elif changed:
-        state.message = "机身拍照键补丁已启用" + ("（需重启 EasiCamera 生效）" if pending else "")
-    else:
-        state.message = "未启用（一键相机将回退 UI 自动化）"
     return state
 
 
 # ---------------------------------------------------------------------------
 # 应用 / 恢复补丁
 # ---------------------------------------------------------------------------
+def _running_guard() -> str | None:
+    names = sysinfo.find_easicamera_processes()
+    if names:
+        return "EasiCamera 正在运行（" + "、".join(names) + "），请先完全退出后再操作"
+    return None
+
+
 def apply_patch(main_dir: str | None = None) -> dict:
     """给 Communication.dll 打「解除 Remoting 门控」补丁（自动备份 + 校验）。"""
     state = detect(main_dir)
@@ -274,75 +269,80 @@ def apply_patch(main_dir: str | None = None) -> dict:
         return {"ok": False, "message": state.message}
     if state.state == "patched":
         return {"ok": True, "already": True, "message": "补丁已经启用", "state": state}
-    if state.state != "original" or not state.version:
-        return {"ok": False, "message": state.message or "无法识别 Communication.dll 版本"}
-    rule = PATCHES[state.version]
-    running_names = sysinfo.find_easicamera_processes()
-    if running_names:
-        return {
-            "ok": False,
-            "message": "EasiCamera 正在运行（" + "、".join(running_names) + "），请先完全退出后再应用补丁",
-            "state": state,
-        }
+    if state.state != "original" or state.offset is None:
+        return {"ok": False, "message": state.message or "无法识别补丁点"}
+    guard = _running_guard()
+    if guard:
+        return {"ok": False, "message": guard, "state": state}
     try:
-        data = bytearray(_read_bytes(state.file_path))
+        original = _read_bytes(state.file_path)
     except OSError as exc:
         return {"ok": False, "message": f"读取失败：{exc}"}
-    if patch_engine.sha256_bytes(data) != rule["original_sha256"]:
-        return {"ok": False, "message": "文件已变化，请刷新后重试"}
-    offset = int(rule["offset"])
+    data = bytearray(original)
+    offset = state.offset
     if offset >= len(data) or data[offset] != EXPECTED_BYTE:
         return {"ok": False, "message": f"偏移 0x{offset:X} 校验失败（期望 {EXPECTED_BYTE:02X}）"}
     data[offset] = PATCHED_BYTE
-    if patch_engine.sha256_bytes(data) != rule["patched_sha256"]:
-        return {"ok": False, "message": "补丁后校验失败（哈希不匹配）"}
+    # 补丁后重新做启发式定位，确认仍是同一个门控点且变为已补丁状态
+    check = dotnet_meta.locate_target(bytes(data))
+    if check is None or not check.patched or check.offset != offset:
+        return {"ok": False, "message": "补丁后校验失败（启发式重新定位不一致）"}
     try:
-        backup_dir = patch_engine._make_backup_dir(state.main_dir, str(settings.get("patch_backup_root") or "") or None)
-        patch_engine._backup_files(state.main_dir, backup_dir, {FILE_NAME: bytes(_read_bytes(state.file_path))})
+        backup_dir = patch_engine._make_backup_dir(
+            state.main_dir, str(settings.get("patch_backup_root") or "") or None
+        )
+        patch_engine._backup_files(state.main_dir, backup_dir, {FILE_NAME: original})
         patch_engine._write_atomic(state.file_path, bytes(data))
-        if patch_engine.sha256_bytes(_read_bytes(state.file_path)) != rule["patched_sha256"]:
+        if dotnet_meta.locate_target(_read_bytes(state.file_path)) is None:
             return {"ok": False, "message": "写入后校验失败"}
         settings.set("remote_key_patch_ts", time.time())
-        settings.set("remote_key_patch_version", state.version)
+        settings.set("remote_key_patch_version", state.version or "auto")
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"写入失败：{exc}"}
     return {
         "ok": True,
         "version": state.version,
+        "offset": offset,
+        "mode": state.mode,
         "backup_dir": backup_dir,
-        "message": "机身拍照键补丁已启用，请重启 EasiCamera 使其生效",
+        "message": f"机身拍照键补丁已启用（自动识别偏移 0x{offset:X}），请重启 EasiCamera 使其生效",
     }
 
 
 def restore_patch(main_dir: str | None = None) -> dict:
     """恢复 Communication.dll 为原版（用于出问题/卸载时回滚）。"""
     state = detect(main_dir)
-    if state.state != "patched" or not state.version:
+    if state.state != "patched" or state.offset is None:
         return {"ok": True, "nothing": True, "message": "当前不是补丁状态，无需恢复", "state": state}
-    running_names = sysinfo.find_easicamera_processes()
-    if running_names:
-        return {"ok": False, "message": "EasiCamera 正在运行（" + "、".join(running_names) + "），请先完全退出后再恢复"}
-    rule = PATCHES[state.version]
+    guard = _running_guard()
+    if guard:
+        return {"ok": False, "message": guard}
     try:
-        data = bytearray(_read_bytes(state.file_path))
+        original = _read_bytes(state.file_path)
     except OSError as exc:
         return {"ok": False, "message": f"读取失败：{exc}"}
-    if patch_engine.sha256_bytes(data) != rule["patched_sha256"]:
-        return {"ok": False, "message": "文件已变化，请刷新后重试"}
-    offset = int(rule["offset"])
+    data = bytearray(original)
+    offset = state.offset
     if offset >= len(data) or data[offset] != PATCHED_BYTE:
         return {"ok": False, "message": f"偏移 0x{offset:X} 校验失败（期望 {PATCHED_BYTE:02X}）"}
     data[offset] = EXPECTED_BYTE
-    if patch_engine.sha256_bytes(data) != rule["original_sha256"]:
-        return {"ok": False, "message": "恢复后校验失败（哈希不匹配）"}
+    check = dotnet_meta.locate_target(bytes(data))
+    if check is None or check.patched or check.offset != offset:
+        return {"ok": False, "message": "恢复后校验失败（启发式重新定位不一致）"}
     try:
-        backup_dir = patch_engine._make_backup_dir(state.main_dir, str(settings.get("patch_backup_root") or "") or None)
-        patch_engine._backup_files(state.main_dir, backup_dir, {FILE_NAME: bytes(_read_bytes(state.file_path))})
+        backup_dir = patch_engine._make_backup_dir(
+            state.main_dir, str(settings.get("patch_backup_root") or "") or None
+        )
+        patch_engine._backup_files(state.main_dir, backup_dir, {FILE_NAME: original})
         patch_engine._write_atomic(state.file_path, bytes(data))
         settings.set("remote_key_patch_ts", 0.0)
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"写入失败：{exc}"}
-    return {"ok": True, "backup_dir": backup_dir, "message": "已恢复原版 Communication.dll，请重启 EasiCamera"}
+    return {
+        "ok": True,
+        "backup_dir": backup_dir,
+        "message": "已恢复原版 Communication.dll，请重启 EasiCamera",
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -353,7 +353,6 @@ def _camera_devices() -> list[hid.HidDeviceInfo]:
         devices = hid.find_seewo_devices()
     except Exception:  # noqa: BLE001
         return []
-    # 去重（同一展台可能有多个 HID 接口）
     seen: set[tuple[int, int]] = set()
     unique: list[hid.HidDeviceInfo] = []
     for dev in devices:
@@ -383,15 +382,21 @@ def trigger_capture(timeout: float | None = None) -> capture_trigger.TriggerResu
             message="补丁已写入，但 EasiCamera 还没重启，请重启 EasiCamera 后再试",
         )
     if not state.running:
-        return capture_trigger.TriggerResult(ok=False, method="remote-key", message="EasiCamera 未运行，请先打开希沃视频展台")
+        return capture_trigger.TriggerResult(
+            ok=False, method="remote-key", message="EasiCamera 未运行，请先打开希沃视频展台"
+        )
     devices = _camera_devices()
     if not devices:
         return capture_trigger.TriggerResult(
-            ok=False, method="remote-key", message="未检测到展台 HID 设备（请确认展台已连接、EasiCamera 已识别到设备）"
+            ok=False,
+            method="remote-key",
+            message="未检测到展台 HID 设备（请确认展台已连接、EasiCamera 已识别到设备）",
         )
     last_error = ""
     for dev in devices:
-        data = capture_trigger.remoting_notify(dev.pid, dev.vid, "Key5", timeout=timeout or capture_trigger.DEFAULT_TIMEOUT)
+        data = capture_trigger.remoting_notify(
+            dev.pid, dev.vid, "Key5", timeout=timeout or capture_trigger.DEFAULT_TIMEOUT
+        )
         if data.get("ok"):
             return capture_trigger.TriggerResult(
                 ok=True,
@@ -410,26 +415,24 @@ def trigger_capture(timeout: float | None = None) -> capture_trigger.TriggerResu
 # 诊断 / 自检
 # ---------------------------------------------------------------------------
 def validate() -> dict:
-    """离线校验补丁元数据（自检/测试用，不触碰真实文件）。"""
+    """离线校验启发式定位在已知样例上的表现（不触碰真实安装目录）。"""
     errors: list[str] = []
-    for version, rule in PATCHES.items():
-        offset = int(rule.get("offset", -1))
-        orig = str(rule.get("original_sha256") or "")
-        patched = str(rule.get("patched_sha256") or "")
-        if offset <= 0:
+    for version, rule in KNOWN_TARGETS.items():
+        if int(rule.get("offset", -1)) <= 0:
             errors.append(f"{version}: 偏移非法")
-        if len(orig) != 64 or len(patched) != 64:
-            errors.append(f"{version}: 哈希长度非法")
-        if orig == patched:
-            errors.append(f"{version}: 原版/补丁哈希相同")
-    return {"ok": not errors, "errors": errors, "versions": list(PATCHES)}
+        if len(str(rule.get("original_sha256") or "")) != 64:
+            errors.append(f"{version}: 原版哈希长度非法")
+        if len(str(rule.get("patched_sha256") or "")) != 64:
+            errors.append(f"{version}: 补丁哈希长度非法")
+    return {"ok": not errors, "errors": errors, "known_versions": list(KNOWN_TARGETS)}
 
 
 def helper_info() -> dict:
     return {
         "file": FILE_NAME,
         "offset_bytes": {"expected": EXPECTED_BYTE, "patched": PATCHED_BYTE},
-        "supported_versions": list(PATCHES),
+        "detection": "heuristic (metadata + IL pattern)",
+        "known_versions": list(KNOWN_TARGETS),
         "remoting_object": capture_trigger.REMOTING_OBJECT,
         "remoting_port": capture_trigger.REMOTING_PORT,
     }

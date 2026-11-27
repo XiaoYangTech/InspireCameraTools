@@ -117,6 +117,9 @@ def px(value: float) -> int:
 
 def font(size: int = 12, weight: str = "normal", family: str | None = None) -> tuple:
     """返回 tk 字体元组（size 单位为 pt，随 tk scaling 缩放）。"""
+    # 界面上 9pt 的说明文字偏小，统一抬到 10pt；其它尺寸保持设计值
+    if size == 9:
+        size = 10
     return (family or FONT_FAMILY, size, weight)
 
 
@@ -138,7 +141,7 @@ def init_fonts(root: tk.Misc) -> None:
         "TkTooltipFont",
     ):
         try:
-            tkfont.nametofont(name).configure(family=FONT_FAMILY, size=12)
+            tkfont.nametofont(name).configure(family=FONT_FAMILY, size=10)
         except (tk.TclError, ValueError):
             continue
     _fonts_initialized = True

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """EasiCamera 2.0.10.4229 版本规则。
 
-移植自上游仓库 ``seewo-easicamera-analysis/tools/``：
+移植自本地分析脚本：
 
 * ``patch_4229_hide_ai.py --hide-ai-button`` → ``remove_ocr``
 * ``patch_4229_hide_ai.py --disable-ai-key``  → ``disable_ai_key``
@@ -11,8 +11,8 @@
 
 * 安装包：``installers/EasiCameraSetup_2.0.10.4229.exe``（138.38 MB，swapp 官方直链下载）
 * 解包目录：``extracted/v2.0.10.4229/EasiCamera_2.0.10.4229/Main/``
-* 三个目标 DLL 的 SHA-256 与上游脚本内置期望值**逐一完全一致**（见 ``analysis/4229_4419/verify.md``）
-* 按本规则在内存中应用补丁后，单功能补丁后 SHA-256 与上游脚本内置值完全一致：
+* 三个目标 DLL 的 SHA-256 与分析脚本内置期望值**逐一完全一致**（见 ``analysis/4229_4419/verify.md``）
+* 按本规则在内存中应用补丁后，单功能补丁后 SHA-256 与分析脚本内置值完全一致：
   - UI.dll  remove_ocr          → fd8ec805cb10e9733ffd5fe122246a826f1e3d8cc5ed2765cb65f74b3f607f27
   - Business  disable_ai_key    → d6ef2173ae18dda68819ea91da0a4f0f46063e39a5951aea13ff94089220bf82
   - Util.dll  enable_hygon_freeze → 231efe7f4fd2a7d0d2e895440902ad3c3ebd83b53be3e7baed991cd2cc8d948d
@@ -32,7 +32,7 @@ RULES = {
     },
     "features": {
         # 隐藏工具栏「智能识别」按钮（等价于原 ProfileButton Visibility 绑定替换为常量 Collapsed）
-        # 上游：patch_4229_hide_ai.py，UI_PATCH，文件偏移 0x10CB9
+        # 脚本：patch_4229_hide_ai.py，UI_PATCH，文件偏移 0x10CB9
         "remove_ocr": [
             {
                 "file": "EasiCamera.UI.dll",
@@ -43,7 +43,7 @@ RULES = {
             }
         ],
         # 忽略相机硬件 AI 键（HID cmd 13），不再执行 OpenAIMenu / StartAiRecognition
-        # 上游：patch_4229_hide_ai.py，BIZ_PATCH，文件偏移 0x187D
+        # 脚本：patch_4229_hide_ai.py，BIZ_PATCH，文件偏移 0x187D
         "disable_ai_key": [
             {
                 "file": "EasiCamera.Business.dll",
@@ -54,7 +54,7 @@ RULES = {
             }
         ],
         # 让 HardwareRecognizer.IsHomeMaidChip 恒为 true，启用「点画笔自动冻结画面」（海光平台修复批注卡顿）
-        # 上游：patch_homemaid_freeze.py，ENABLE_OLD，文件偏移 0x1A04
+        # 脚本：patch_homemaid_freeze.py，ENABLE_OLD，文件偏移 0x1A04
         "enable_hygon_freeze": [
             {
                 "file": "EasiCamera.Util.dll",

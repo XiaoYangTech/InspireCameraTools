@@ -21,7 +21,7 @@ FEATURE_ENTRIES: list[tuple[str, str, str, str]] = [
     ("hid", "hid", "状态调试", "灯控、触摸灯、按键与原始帧调试"),
     ("download", "download", "历史版本下载", "从希沃官方源下载历史版本安装包"),
     ("autoupdate", "autoupdate", "破坏自动更新", "阻止自动升级覆盖已打补丁的文件"),
-    ("camera", "camera", "一键相机", "机身补光灯键触发拍照快捷键"),
+    ("camera", "camera", "一键相机", "机身补光灯键 → 模拟机身拍照键拍照"),
     ("settings", "settings", "设置与关于", "安装目录、数据目录与免责声明"),
 ]
 

@@ -116,11 +116,14 @@ class MainWindow(tb.Window):
     # ------------------------------------------------------------------
     def _setup_dpi_and_style(self) -> None:
         try:
-            scale = float(self.winfo_fpixels("1i")) / 96.0
+            dpi = float(self.winfo_fpixels("1i"))
         except tk.TclError:
-            scale = 1.0
+            dpi = 96.0
+        scale = dpi / 96.0
+        # 关键：Tk 的 scaling 语义是「每磅多少像素」= DPI/72；旧代码误用 DPI/96，
+        # 导致所有 pt 字号偏小（96 DPI 下 10pt 被渲染成 10px 而不是约 13.3px）。
         try:
-            self.tk.call("tk", "scaling", scale)
+            self.tk.call("tk", "scaling", dpi / 72.0)
         except tk.TclError:
             pass
         theme.set_ui_scale(scale)

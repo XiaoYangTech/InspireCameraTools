@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """EasiCamera 2.1.0.4419 版本规则。
 
-移植自上游仓库 ``seewo-easicamera-analysis/tools/``：
+移植自本地分析脚本：
 
 * ``patch_easicamera_business.py``               → ``no_third_party_block``
 * ``patch_easicamera_ui.py --hide-login``         → ``hide_login``（上游只有 ctor 一处；本规则追加
@@ -13,8 +13,8 @@
 
 * 安装包：``installers/EasiCameraSetup_2.1.0.4419.exe``（142.55 MB，swapp 官方直链下载）
 * 解包目录：``extracted/v2.1.0.4419/EasiCamera_2.1.0.4419/Main/``
-* 两个目标 DLL 的 SHA-256 与上游脚本内置期望值**逐一完全一致**（见 ``analysis/4229_4419/verify.md``）
-* 按本规则在内存中应用补丁后，补丁后 SHA-256 与上游脚本内置值完全一致：
+* 两个目标 DLL 的 SHA-256 与分析脚本内置期望值**逐一完全一致**（见 ``analysis/4229_4419/verify.md``）
+* 按本规则在内存中应用补丁后，补丁后 SHA-256 与分析脚本内置值完全一致：
   - UI.dll  hide_login          → 0e7fc83e7b29f63c0c04766b2de33fb202b0eef599f5bb7525063cbb0aad3418
   - UI.dll  force_scan          → 0715d54b7f9d082b61bd1e47d5984cc64d38eba105c485c01ba23756c88087db
   - UI.dll  hide_login + force_scan → 8e900aaa3732672e8d3634e27732c1f3ff0112328f4aa2e35979dad43b0797c6
@@ -23,7 +23,7 @@
   - Business.dll 两个功能都打（本引擎组合）→ 63d3abff82c50b7c73f31a12d05c3a100b4540dac74d50917a7283901630d7a1
 
 注意：``force_scan`` 的上游补丁用 84 字节（7 字节 IL + 77 个 0x00）替换原来
-84 字节的 Binding 构造代码，上游脚本只校验了前 5 字节（``73b502000a``）；
+84 字节的 Binding 构造代码，分析脚本只校验了前 5 字节（``73b502000a``）；
 本规则把整段 84 字节原样写入 ``expected``（从官方原版文件读出），
 保证引擎"逐字节校验 + 等长替换"约束满足。
 
@@ -42,7 +42,7 @@ RULES = {
     "features": {
         # lambda（MethodDef 0x060002D5）里把 get_CancelShieldThirdParty 后的 brfalse.s 改成 pop; nop
         # 让第三方展台无条件落入「加入设备列表」分支
-        # 上游：patch_easicamera_business.py，文件偏移 0xCDBE
+        # 脚本：patch_easicamera_business.py，文件偏移 0xCDBE
         "no_third_party_block": [
             {
                 "file": "EasiCamera.Business.dll",
@@ -53,7 +53,7 @@ RULES = {
             }
         ],
         # DisplayToolbar..ctor 中 ProfileButton.DataContext=Account 替换为 Visibility=Collapsed
-        # 上游：patch_easicamera_ui.py，LOGIN_OFF=0x1ECB3
+        # 脚本：patch_easicamera_ui.py，LOGIN_OFF=0x1ECB3
         "hide_login": [
             {
                 "file": "EasiCamera.UI.dll",
@@ -71,7 +71,7 @@ RULES = {
             },
         ],
         # ImageEnhanceDisplayToolBarItem..ctor：把按机型白名单绑定的 Visibility 改为常量 Visible
-        # 上游：patch_easicamera_ui.py，SCAN_OFF=0x110A2，84 字节等长替换
+        # 脚本：patch_easicamera_ui.py，SCAN_OFF=0x110A2，84 字节等长替换
         "force_scan": [
             {
                 "file": "EasiCamera.UI.dll",
@@ -82,7 +82,7 @@ RULES = {
             }
         ],
         # HomeMaidChipHandler.Initialize 直接返回：取消「点画笔自动冻结画面」
-        # 上游：patch_homemaid_freeze.py，DISABLE_NEW，文件偏移 0x42C9
+        # 脚本：patch_homemaid_freeze.py，DISABLE_NEW，文件偏移 0x42C9
         "disable_freeze": [
             {
                 "file": "EasiCamera.Business.dll",

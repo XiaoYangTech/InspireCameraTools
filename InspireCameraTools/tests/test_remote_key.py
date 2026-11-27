@@ -11,7 +11,7 @@ import shutil
 import tempfile
 import unittest
 
-from core import remote_key
+from core import dotnet_meta, remote_key
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRACTED = os.path.join(os.path.dirname(BASE_DIR), "extracted")
@@ -28,21 +28,34 @@ class PatchMetaTests(unittest.TestCase):
     def test_validate_metadata(self) -> None:
         result = remote_key.validate()
         self.assertTrue(result["ok"], result["errors"])
-        self.assertEqual(sorted(result["versions"]), sorted(remote_key.PATCHES))
+        self.assertEqual(sorted(result["known_versions"]), sorted(remote_key.KNOWN_TARGETS))
 
     def test_rules_are_single_byte_patches(self) -> None:
-        for version, rule in remote_key.PATCHES.items():
+        for version, rule in remote_key.KNOWN_TARGETS.items():
             self.assertGreater(rule["offset"], 0, version)
             self.assertNotEqual(rule["original_sha256"], rule["patched_sha256"], version)
 
-    def test_unsupported_file_is_unknown(self) -> None:
+    def test_heuristic_locates_known_offsets(self) -> None:
+        for version, rule in remote_key.KNOWN_TARGETS.items():
+            with self.subTest(version=version):
+                source = os.path.join(VERSION_DIRS[version], remote_key.FILE_NAME)
+                if not os.path.isfile(source):
+                    self.skipTest(f"缺少 {version} 解包目录")
+                data = open(source, "rb").read()
+                target = dotnet_meta.locate_target(data)
+                self.assertIsNotNone(target)
+                self.assertEqual(target.offset, rule["offset"])
+                self.assertFalse(target.patched)
+                self.assertEqual(target.mode, "metadata")
+
+    def test_unsupported_file_is_unsupported(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             main = os.path.join(tmp, "Main")
             os.makedirs(main)
             with open(os.path.join(main, remote_key.FILE_NAME), "wb") as fh:
                 fh.write(b"not a real dll")
             state = remote_key.detect(main)
-        self.assertEqual(state.state, "unknown")
+        self.assertEqual(state.state, "unsupported")
         self.assertFalse(state.ready)
 
 
@@ -94,6 +107,26 @@ class ApplyRestoreTests(unittest.TestCase):
                 second = remote_key.apply_patch(main)
                 self.assertTrue(second["ok"])
                 self.assertTrue(second.get("already"))
+
+    def test_unknown_version_still_patchable(self) -> None:
+        """在文件尾部追加字节使哈希不再匹配白名单，启发式仍能定位/修补。"""
+        version = "2.1.0.4419"
+        main = self._copy_version(version)
+        path = os.path.join(main, remote_key.FILE_NAME)
+        with open(path, "ab") as fh:
+            fh.write(b"\x00" * 16)  # 改变哈希，不影响 PE 结构
+        state = remote_key.detect(main)
+        self.assertIsNone(state.version)  # 已知版本标签失效 = 模拟未知版本
+        self.assertEqual(state.state, "original")
+        self.assertEqual(state.offset, remote_key.KNOWN_TARGETS[version]["offset"])
+        applied = remote_key.apply_patch(main)
+        self.assertTrue(applied["ok"], applied.get("message"))
+        patched = remote_key.detect(main)
+        self.assertEqual(patched.state, "patched")
+        self.assertTrue(patched.ready)
+        restored = remote_key.restore_patch(main)
+        self.assertTrue(restored["ok"], restored.get("message"))
+        self.assertEqual(remote_key.detect(main).state, "original")
 
     def test_trigger_without_patch_returns_friendly_error(self) -> None:
         from unittest import mock

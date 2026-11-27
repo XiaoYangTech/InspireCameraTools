@@ -52,9 +52,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 # 高 DPI（必须在创建任何 Tk 窗口之前调用）
 # ---------------------------------------------------------------------------
 def enable_dpi_awareness() -> str:
-    """启用进程 DPI 感知，返回实际生效的模式描述。"""
+    """启用进程 DPI 感知，返回实际生效的模式描述。
+
+    优先 ``SetProcessDpiAwarenessContext(-4)``（Per-Monitor V2，Win10 1703+），
+    避免 Windows 对窗口做位图拉伸导致字体发虚；其次 shcore Per-Monitor，最后系统级。
+    """
     if sys.platform != "win32":
         return "unsupported"
+    try:
+        user32 = ctypes.windll.user32
+        set_context = getattr(user32, "SetProcessDpiAwarenessContext", None)
+        if set_context is not None and set_context(ctypes.c_void_p(-4)):
+            return "per-monitor-v2"
+    except Exception:  # noqa: BLE001 - 旧系统没有该 API
+        pass
     try:
         shcore = ctypes.windll.shcore
         result = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
@@ -232,11 +243,9 @@ def run_self_check() -> int:
         from core import remote_key
 
         info = remote_key.helper_info()
-        check(
-            "机身拍照键模拟规则",
-            len(info.get("supported_versions") or []) >= 1,
-            ", ".join(info.get("supported_versions") or []),
-        )
+        versions = list(info.get("known_versions") or info.get("supported_versions") or [])
+        check("机身拍照键模拟规则", bool(versions), ", ".join(versions))
+        check("机身拍照键定位方式", bool(info.get("detection")), str(info.get("detection") or ""))
         validation = remote_key.validate()
         check("Communication.dll 补丁自检", bool(validation.get("ok")), str(validation.get("errors") or "OK")[:200])
     except Exception as exc:  # noqa: BLE001

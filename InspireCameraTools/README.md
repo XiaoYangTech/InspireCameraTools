@@ -171,7 +171,7 @@ python -m core.cli restore --main <Main目录> --backup <备份目录>
 
 ## 已知限制
 
-- 本工具未在连接真实希沃展台的机器上验证过 HID 灯控/按键监听（开发环境无硬件，命令按上游分析报告的协议实现）。
+- 本工具未在连接真实希沃展台的机器上验证过 HID 灯控/按键监听（开发环境无硬件，命令按分析报告的协议实现）。
 - 补丁规则只对规则文件中登记的精确版本有限；官方升级后需重新定位偏移。
 - 「破坏自动更新」与部分注册表/服务操作需要管理员权限，普通权限下会提示。
 - 历史版本下载依赖希沃官方公开接口，接口变更或网络受限时页面会提示失败并可重试。
@@ -208,4 +208,4 @@ python -m core.cli restore --main <Main目录> --backup <备份目录>
 ## 许可证
 
 本应用（亿方展台管家 / InspireCameraTools）以 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见仓库根目录 `LICENSE`。
-`seewo-easicamera-analysis/` 上游分析内容为 MIT，保留署名；希沃 EasiCamera 程序文件版权归希沃（CVTE）所有，本仓库不包含这些文件。
+希沃 EasiCamera 程序文件版权归希沃（CVTE）所有，本仓库不包含这些文件。

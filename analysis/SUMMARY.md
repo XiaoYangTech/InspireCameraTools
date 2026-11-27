@@ -167,3 +167,14 @@ dist\InspireCameraTools\InspireCameraTools.exe
 - 版本 **1.2.0**；删除旧 Release（v1.1.0/v1.1.1）后重新发布。
 
 测试：新增 `tests/test_remote_key.py`（6 个用例）；全套 **87** 个单测通过；自检/打包 smoke 通过。
+
+
+## 十二、v1.2.0 追加（2026-11-27 下午）
+
+1. **机身拍照键补丁改为启发式定位**：新增 `core/dotnet_meta.py` 解析 PE/.NET 元数据，按字段
+   `_needNotify` + IL 字节模式定位 `TimerOnTick` 的 `ldc.i4.0`，不再依赖版本号/文件哈希；
+   四个已知版本仅作回归样例。验证：四版本定位偏移与已知一致；尾部追加字节伪造未知版本仍可修补/恢复。
+2. **字体/DPI 修复**：`tk scaling` 由错误的 DPI/96 改为 DPI/72（此前所有 pt 字号偏小约 25%）；
+   DPI 感知优先 Per-Monitor V2，避免 Windows 位图拉伸导致发虚；9pt 说明文字统一提到 10pt。
+3. 移除对 `seewo-easicamera-analysis` 的第三方署名说明（该仓库即作者本人项目）。
+4. 测试：89 个单测通过；自检/打包 smoke 通过；未发布 Release（按要求暂停）。

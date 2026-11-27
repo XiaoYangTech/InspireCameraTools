@@ -34,10 +34,8 @@ TRIGGER_KINDS = ("led", "led_key")
 INSTRUCTIONS = (
     "使用说明：\n"
     "1. 连接希沃展台并打开 EasiCamera；\n"
-    "2. 在下方「机身拍照键模拟」点「启用/修复」，按提示退出 EasiCamera，打完补丁后重启 EasiCamera；\n"
-    "3. 打开上方「一键相机」开关，按下展台机身上的补光灯按键即可拍照。\n\n"
-    "说明：补丁只修改 EasiCamera.Communication.dll 的 1 个字节（自动备份、可恢复），"
-    "未启用补丁/未重启时自动回退 UI 自动化；全程不发送键盘快捷键、不写 HID。"
+    "2. 建议先在下方启用「机身拍照键模拟」（打补丁后重启 EasiCamera）；\n"
+    "3. 打开上方「一键相机」开关，按机身补光灯键即可拍照。"
 )
 
 
@@ -498,10 +496,11 @@ class CameraPage(BasePage):
         if state.state == "missing":
             return "未找到 EasiCamera 安装目录：请先在「设置与关于」页选择安装目录，或先安装/解包 EasiCamera。"
         if state.state == "unsupported":
-            return f"当前版本（{state.version or '未知'}）暂不支持该补丁；一键相机将继续使用 UI 自动化（可能不稳定）。"
+            return "未在 Communication.dll 中找到可修补的门控结构（版本差异过大）；一键相机继续使用 UI 自动化。"
         if state.state == "original":
+            offset = f"（自动识别补丁点 {hex(state.offset)}）" if state.offset else ""
             return (
-                "未启用：当前使用 UI 自动化点击「拍照」按钮，可能因窗口状态变化而失败。"
+                f"未启用{offset}：当前使用 UI 自动化点击「拍照」按钮，可能因窗口状态变化而失败。"
                 "启用后通过 EasiCamera 内部通道模拟机身拍照键，可靠性更高（需重启 EasiCamera）。"
             )
         if state.pending_restart:
