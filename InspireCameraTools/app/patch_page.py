@@ -774,6 +774,10 @@ class PatchPage(BasePage):
         if not selected:
             common.show_warning(self, "未选择功能", "请至少勾选一个要应用的功能。")
             return
+        if not common.require_admin(
+            self, "应用补丁需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
+        ):
+            return
         engine = self._engine
         main_dir = self._main_dir
         backup_root = str(settings.get("patch_backup_root") or "").strip() or None
@@ -885,6 +889,10 @@ class PatchPage(BasePage):
         self._update_backup_label()
 
     def _on_restore(self) -> None:
+        if not common.require_admin(
+            self, "恢复补丁需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
+        ):
+            return
         if self._busy or not self._engine or not self._main_dir:
             return
         backup_dir = self._backups[0] if self._backups else ""

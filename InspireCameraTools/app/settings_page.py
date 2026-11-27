@@ -145,7 +145,7 @@ class SettingsPage(BasePage):
         card = common.Card(
             parent,
             title="外观与系统信息",
-            subtitle="主题与缩放遵循高 DPI 适配设置",
+            subtitle="系统与运行环境信息（高 DPI 适配）",
             icon="settings",
             padding=theme.px(12),
         )
@@ -156,7 +156,6 @@ class SettingsPage(BasePage):
             grid.grid_columnconfigure(col, weight=1, uniform="sys")
         self._system_values: dict[str, tk.Label] = {}
         items = [
-            ("theme", "界面主题"),
             ("scale", "DPI 缩放"),
             ("system", "Windows 版本"),
             ("admin", "运行权限"),
@@ -389,7 +388,6 @@ class SettingsPage(BasePage):
             scale = theme.ui_scale()
             tk_scaling = self.winfo_toplevel().tk.call("tk", "scaling")
             values = {
-                "theme": "bootstrap-light",
                 "scale": f"{scale * 100:.0f}%（Tk scaling {float(tk_scaling):.3f}）",
                 "system": sysinfo.windows_version_short(),
                 "admin": "管理员" if sysinfo.is_admin() else "普通用户",

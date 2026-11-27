@@ -522,6 +522,10 @@ class CameraPage(BasePage):
             self._remote_patch_button.configure(state="disabled")
         except tk.TclError:
             pass
+        if not common.require_admin(
+            self, "应用机身拍照键补丁需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
+        ):
+            return
         self._log.log("正在应用机身拍照键补丁…", "info")
 
         def _worker() -> None:
@@ -560,6 +564,10 @@ class CameraPage(BasePage):
             self._remote_restore_button.configure(state="disabled")
         except tk.TclError:
             pass
+        if not common.require_admin(
+            self, "恢复 Communication.dll 需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
+        ):
+            return
         self._log.log("正在恢复原版 Communication.dll…", "info")
 
         def _worker() -> None:

@@ -13,7 +13,7 @@
 - **CNB Releases**：<https://cnb.cool/InspireWorks/InspireCameraTools/-/releases>
 - **源码仓库**：[GitHub](https://github.com/XiaoYangTech/InspireCameraTools) · [CNB](https://cnb.cool/InspireWorks/InspireCameraTools)
 
-当前版本 **v1.2.0**：`InspireCameraTools-1.2.0-win64.zip`（Windows 免安装单目录版，SHA-256 见同 Release 的 `SHA256SUMS.txt`）。
+当前版本 **v1.0.0**：`InspireCameraTools-1.0.0-Setup.exe`（NSIS 安装包，per-machine 安装，默认安装目录为英文路径 `C:\Program Files\InspireWorks\InspireCameraTools`，允许更改安装位置）。
 
 ## 1. 目录结构
 
@@ -122,7 +122,7 @@ python analysis\4229_4419\verify_rules.py     REM 17 项检查
 ### 一键相机：模拟机身拍照键（IPC 优先，UIA 回退）
 
 EasiCamera 没有拍照快捷键。最初版本通过 UIA 点击「拍照」按钮，但真机反馈"时好时坏"（窗口状态/焦点变化时
-UIA 调用不稳定）。v1.2.0 起改为**直接模拟机身的拍照键通知**：
+UIA 调用不稳定）。v1.0.0 起改为**直接模拟机身的拍照键通知**：
 
 - EasiCamera 进程内有一个 `.NET Remoting` 对象 `RemotingNotifyCamera`，Guardian 转发机身按键用的就是它：
   `Notify(pid, vid, "Key5")` → `CommonHidComponent.HandleCameraHidMessage` → `ECCommands.CaptureImage`；
@@ -169,7 +169,21 @@ IL 结构匹配即可识别并修补（四个已知版本仅作为回归样例�
 - 部分功能（修复安装/手动双击官方安装包升级）无法在不破坏系统的前提下彻底阻止。
 
 
-## 8. 许可证
+## 8. 构建与打包
+
+- 应用编译（推荐）：`python InspireCameraTools/build/build_nuitka.py`（Nuitka standalone，输出
+  `InspireCameraTools/build/nuitka_dist/InspireCameraTools.dist/`）
+  - 备选：`python InspireCameraTools/build/build.py`（PyInstaller one-folder）
+- 安装包：安装 NSIS 3.x 后执行 `python build/build_installer.py`
+  → `release/InspireCameraTools-1.0.0-Setup.exe`
+  - 参考 `InspireWorks/ListextEditor` 的打包方式：per-machine + UAC 管理员、默认英文安装目录
+    `Program Files\InspireWorks\InspireCameraTools`、允许更改安装路径、桌面/开始菜单快捷方式与标准卸载信息；
+  - 静默安装：`Setup.exe /S /D=C:\path`（静默模式不创建快捷方式，便于自动化测试）。
+- Program Files 安装说明：应用配置/日志写入 `%APPDATA%`/`%LOCALAPPDATA%`，安装目录只读即可运行；
+  应用补丁、破坏自动更新、机身拍照键补丁等需要写 EasiCamera 安装目录时，会**按需提示以管理员身份重启**，
+  不要求程序常驻管理员（避免开机自启弹 UAC）。
+
+## 9. 许可证
 
 - 本仓库（亿方展台管家 / InspireCameraTools）整体以 **GNU General Public License v3.0（GPL-3.0）** 发布，全文见 [LICENSE](LICENSE)。
 - `seewo-easicamera-analysis/` 本仓库代码统一以 GPL-3.0 发布。

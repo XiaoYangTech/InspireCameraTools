@@ -139,19 +139,29 @@ VID 兜底识别 `vid_1ff7` / `vid_254a`；机型白名单见 `core/hid.py::MODE
 
 ---
 
-## 打包（PyInstaller，单目录分发）
+## 打包（Nuitka 推荐 / PyInstaller 备选 + NSIS 安装包）
 
 ```bat
-:: 首次安装打包工具
-D:\Software\python314\python.exe -m pip install pyinstaller
+:: 推荐：Nuitka standalone（需 MSVC 或 MinGW64；首次会自动下载依赖）
+D:\Software\python314\python.exe build\build_nuitka.py
+:: 产物：build\nuitka_dist\InspireCameraTools.dist\InspireCameraTools.exe
 
-:: 打包（在 InspireCameraTools/ 下或任意目录执行均可）
+:: 备选：PyInstaller one-folder
 D:\Software\python314\python.exe build\build.py
+:: 产物：dist\InspireCameraTools\
+
+:: NSIS 安装包（安装 NSIS 3.x 后；默认优先使用 Nuitka 产物）
+cd ..
+D:\Software\python314\python.exe build\build_installer.py
+:: 产物：release\InspireCameraTools-1.0.0-Setup.exe
 ```
 
-产物：`dist\InspireCameraTools\InspireCameraTools.exe`，把整个 `dist\InspireCameraTools\` 目录复制给用户即可。
-脚本会自动收集动态导入的 `app`、`core`、`core.rules` 子模块（否则规则文件会缺失）并复制 `assets` 资源。
-可选参数：`--onefile`（单文件）、`--console`（保留控制台调试）、`--no-verify`（跳过产物自检）。
+安装包参考 `InspireWorks/ListextEditor`：per-machine（UAC 管理员）、默认英文安装目录
+`Program Files\InspireWorks\InspireCameraTools`、可更改安装位置、快捷方式与标准卸载。
+静默安装：`Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）。
+
+> **Program Files 安装说明**：配置/日志写入 `%APPDATA%`/`%LOCALAPPDATA%`；需要写 EasiCamera 目录的
+> 操作（应用补丁/破坏自动更新/机身拍照键补丁）会按需提示以管理员身份重启，不要求程序常驻管理员。
 
 ## 自测
 

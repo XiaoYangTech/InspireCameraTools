@@ -1,4 +1,4 @@
-# v1.2.0 — 亿方展台管家（InspireCameraTools）
+# v1.0.0 — 亿方展台管家（InspireCameraTools）
 
 > 希沃视频展台（EasiCamera）辅助工具箱：一键补丁 / 状态调试 / 历史版本下载 / 破坏自动更新 / 一键相机。
 > ⚠️ 与希沃（Seewo/CVTE）无关，仅供个人学习、兼容性研究与互操作使用；补丁会修改第三方软件文件，使用前请自行备份，风险自负。
@@ -53,9 +53,20 @@
 
 ## 安装 / 运行
 
-1. 下载 `InspireCameraTools-1.2.0-win64.zip`；
-2. 解压后运行 `InspireCameraTools\InspireCameraTools.exe`（同目录 `_internal` 必须保留）；
-3. 源码运行：`cd InspireCameraTools && python -m pip install -r requirements.txt && python main.py`。
+1. 下载 `InspireCameraTools-1.0.0-Setup.exe`（NSIS 安装包）；
+2. 默认安装到 `C:\Program Files\InspireWorks\InspireCameraTools`（英文路径，可更改）；
+   安装需要管理员权限，提供桌面/开始菜单快捷方式与标准卸载；
+3. 若使用免安装目录版，运行 `InspireCameraTools\InspireCameraTools.exe`（同目录依赖文件必须保留）；
+4. 源码运行：`cd InspireCameraTools && python -m pip install -r requirements.txt && python main.py`。
+
+> 安装到 Program Files 时，应用配置/日志仍写入用户目录；打补丁等需要写 EasiCamera 目录的操作会按需提示
+> 以管理员身份重启（不要求常驻管理员，避免开机自启弹 UAC）。
+
+## 打包
+
+- 应用：**Nuitka** standalone（`build/build_nuitka.py`；备选 PyInstaller `build/build.py`）；
+- 安装包：**NSIS**（`build/installer.nsi` + `build/build_installer.py`，仿照 ListextEditor 的 per-machine 方式），
+  默认英文安装目录 `Program Files\InspireWorks\InspireCameraTools`。
 
 ## 校验与已知限制
 

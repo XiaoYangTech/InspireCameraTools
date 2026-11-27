@@ -110,6 +110,38 @@ def post_ui(widget: tk.Misc, func: Callable[[], None]) -> None:
 # ---------------------------------------------------------------------------
 # 线程工具：耗时任务放后台线程，结果安全回主线程
 # ---------------------------------------------------------------------------
+def require_admin(parent: tk.Misc, action: str, extra_args: list[str] | None = None) -> bool:
+    """需要写 Program Files/EasiCamera 时检查管理员权限；不足则询问并提权重启。"""
+    try:
+        from core import privilege
+
+        if privilege.is_admin():
+            return True
+    except Exception:  # noqa: BLE001
+        return True
+    if not ask_yes_no(
+        parent,
+        "需要管理员权限",
+        f"{action}\n\n"
+        "EasiCamera 或本程序可能安装在 Program Files，修改其文件需要管理员权限。\n\n"
+        "是否以管理员身份重新启动本程序？",
+    ):
+        return False
+    try:
+        from core import privilege
+
+        args = list(extra_args or [])
+        ok, message = privilege.relaunch_as_admin(args)
+        if not ok:
+            show_error(parent, "提权失败", message)
+            return False
+        top = parent.winfo_toplevel()
+        top.after(150, top.destroy)
+    except Exception as exc:  # noqa: BLE001
+        show_error(parent, "提权失败", str(exc))
+    return False
+
+
 def run_async(
     widget: tk.Misc,
     func: Callable[[], object],

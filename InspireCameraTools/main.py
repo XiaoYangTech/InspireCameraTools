@@ -23,7 +23,7 @@ import traceback
 
 APP_NAME = "InspireCameraTools"
 APP_TITLE = "亿方展台管家"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.0.0"
 
 
 # ---------------------------------------------------------------------------
@@ -237,6 +237,14 @@ def run_self_check() -> int:
         )
     except Exception as exc:  # noqa: BLE001
         check("亿方智云客户端", False, f"{exc.__class__.__name__}: {exc}")
+
+    # 权限辅助（Program Files 安装时按需提权）
+    try:
+        from core import privilege
+
+        check("权限辅助", True, "管理员" if privilege.is_admin() else "普通用户（需要时会提示提权）")
+    except Exception as exc:  # noqa: BLE001
+        check("权限辅助", False, f"{exc.__class__.__name__}: {exc}")
 
     # 机身拍照键模拟（EasiCamera.Communication.dll 门控补丁）
     try:

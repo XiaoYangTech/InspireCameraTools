@@ -464,6 +464,10 @@ class AutoUpdatePage(BasePage):
             self._main_dir = self._detect_main_dir()
         if not common.ask_yes_no(self, f"确认{label}？", confirm_message):
             return
+        if not common.require_admin(
+            self, f"{label}需要修改 EasiCamera 安装目录与计划任务。", ["--page", self.app._current_key]
+        ):
+            return
         self._set_busy(True, f"正在{label}…")
         self._log.log(f"开始{label}…", "primary")
 

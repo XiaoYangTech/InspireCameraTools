@@ -14,7 +14,7 @@ from typing import Any
 
 APP_NAME = "InspireCameraTools"
 APP_NAME_CN = "亿方展台管家"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.0.0"
 ORG_NAME = "InspireCameraTools"
 
 #: 默认配置。新增配置项只需在这里加默认值，旧配置文件自动兼容。
