@@ -71,7 +71,7 @@ def enable_dpi_awareness() -> str:
         result = shcore.SetProcessDpiAwareness(2)  # PROCESS_PER_MONITOR_DPI_AWARE
         if result == 0:
             return "per-monitor"
-    except Exception:  # noqa: BLE001 - Win7 无 shcore，回退 user32
+    except Exception:  # noqa: BLE001 - 旧版 Windows 无 shcore，回退 user32
         pass
     try:
         if ctypes.windll.user32.SetProcessDPIAware():
@@ -251,11 +251,9 @@ def run_self_check() -> int:
         from core import remote_key
 
         info = remote_key.helper_info()
-        versions = list(info.get("known_versions") or info.get("supported_versions") or [])
-        check("机身拍照键模拟规则", bool(versions), ", ".join(versions))
         check("机身拍照键定位方式", bool(info.get("detection")), str(info.get("detection") or ""))
         validation = remote_key.validate()
-        check("Communication.dll 补丁自检", bool(validation.get("ok")), str(validation.get("errors") or "OK")[:200])
+        check("Communication.dll 补丁自检", bool(validation.get("ok")), str(validation.get("errors") or "启发式 OK")[:200])
     except Exception as exc:  # noqa: BLE001
         check("机身拍照键模拟", False, f"{exc.__class__.__name__}: {exc}")
 

@@ -1,0 +1,19 @@
+﻿# 亿方展台管家（InspireCameraTools）— Windows x64 发布链依赖（Python 3.8.10 x64）
+#
+# 本文件用于官方 Windows x64 安装包：Python 3.8.10 x64 + PyInstaller 5.13.2，
+# 产物为 one-folder 分发版，由 NSIS 打包为 Windows x64 安装程序。
+# 安装：
+#   D:\tools\python38\python.exe -m pip install -r requirements-py38.txt
+#
+# 选版原则：全部为「有 cp38-win_amd64 轮子 / 纯 Python」的稳定版本，避免源码编译。
+
+ttkbootstrap==1.10.1   # 界面主题框架；1.10.x 是仍支持 Py3.8 的稳定线（bootstrap-light 由程序动态注册）
+requests==2.31.0       # 历史版本 API / 文件下载；2.31 是 Py3.7+ 通吃的稳妥版本
+Pillow==9.5.0          # 图标资源加载 / 缩放；9.5.0 提供 cp38-win_amd64 轮子
+
+# 打包工具（仅在执行 InspireCameraTools/build/build_py38.py 时需要）
+# 5.13.2 固定版本，兼容 Python 3.8 与旧版 Windows
+pyinstaller==5.13.2
+
+# 说明：pyinstaller-hooks-contrib 由 pip 按 Py3.8 约束自动解析，不在本文件钉死，
+# 否则会与新版 PyInstaller 的依赖下限冲突。

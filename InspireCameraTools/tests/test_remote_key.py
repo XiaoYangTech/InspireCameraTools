@@ -13,6 +13,31 @@ import unittest
 
 from core import dotnet_meta, remote_key
 
+#: 四个代表性版本仅作回归样本（测试用），生产代码不维护版本白名单/黑名单。
+REGRESSION_SAMPLES = {
+    "2.0.10.3816": {
+        "offset": 0x28DE,
+        "original_sha256": "a6ae0ee03ba60eb2eba1c4a9e5358266c1039f29a06cf5ba2045312eb2520a63",
+        "patched_sha256": "d049b2f62b404e1bdb70903b7c1b97f394d5cdd7202d2848cf850f1cee7a08b4",
+    },
+    "2.0.10.4087": {
+        "offset": 0x2946,
+        "original_sha256": "53fc95db0c2d6048b0d21aaad9719f50bc5123869389311f61e22af6c6a8d350",
+        "patched_sha256": "6be0c576d6a8654c88b92650f4ce423bf0e98f0f273dc1d4b00f93fd05cd5a0a",
+    },
+    "2.0.10.4229": {
+        "offset": 0x29BA,
+        "original_sha256": "c353386d6cfa8166644a85f20757277f8959a94e72ce843e6437a59d6642f4d7",
+        "patched_sha256": "ff68529231e5eed28f4342df8364fc7e684a1229e2073bea3984c5b229bb2514",
+    },
+    "2.1.0.4419": {
+        "offset": 0x29BA,
+        "original_sha256": "8f8adc68eb0a26df895696c348670d54a85704a27586227785876a2242105aa9",
+        "patched_sha256": "bc1a1a98fff0f14baeed3b9f54f73b25cf65e5ad34028869191519c44841ffe5",
+    },
+}
+
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXTRACTED = os.path.join(os.path.dirname(BASE_DIR), "extracted")
 
@@ -28,15 +53,15 @@ class PatchMetaTests(unittest.TestCase):
     def test_validate_metadata(self) -> None:
         result = remote_key.validate()
         self.assertTrue(result["ok"], result["errors"])
-        self.assertEqual(sorted(result["known_versions"]), sorted(remote_key.KNOWN_TARGETS))
+        self.assertEqual(result["mode"], "heuristic")
 
     def test_rules_are_single_byte_patches(self) -> None:
-        for version, rule in remote_key.KNOWN_TARGETS.items():
+        for version, rule in REGRESSION_SAMPLES.items():
             self.assertGreater(rule["offset"], 0, version)
             self.assertNotEqual(rule["original_sha256"], rule["patched_sha256"], version)
 
     def test_heuristic_locates_known_offsets(self) -> None:
-        for version, rule in remote_key.KNOWN_TARGETS.items():
+        for version, rule in REGRESSION_SAMPLES.items():
             with self.subTest(version=version):
                 source = os.path.join(VERSION_DIRS[version], remote_key.FILE_NAME)
                 if not os.path.isfile(source):
@@ -66,13 +91,13 @@ class ApplyRestoreTests(unittest.TestCase):
             self.skipTest(f"缺少 {version} 解包目录")
         tmp = tempfile.mkdtemp(prefix="remote-key-")
         self.addCleanup(shutil.rmtree, tmp, True)
-        main = os.path.join(tmp, "Main")
+        main = os.path.join(tmp, f"EasiCamera_{version}", "Main")
         os.makedirs(main)
         shutil.copy2(source, os.path.join(main, remote_key.FILE_NAME))
         return main
 
     def test_apply_restore_all_versions(self) -> None:
-        for version, rule in remote_key.PATCHES.items():
+        for version, rule in REGRESSION_SAMPLES.items():
             with self.subTest(version=version):
                 main = self._copy_version(version)
                 state = remote_key.detect(main)
@@ -100,7 +125,7 @@ class ApplyRestoreTests(unittest.TestCase):
                 self.assertEqual(remote_key.detect(main).state, "original")
 
     def test_apply_is_idempotent(self) -> None:
-        for version in remote_key.PATCHES:
+        for version in REGRESSION_SAMPLES:
             with self.subTest(version=version):
                 main = self._copy_version(version)
                 self.assertTrue(remote_key.apply_patch(main)["ok"])
@@ -109,16 +134,23 @@ class ApplyRestoreTests(unittest.TestCase):
                 self.assertTrue(second.get("already"))
 
     def test_unknown_version_still_patchable(self) -> None:
-        """在文件尾部追加字节使哈希不再匹配白名单，启发式仍能定位/修补。"""
+        """任意目录/任意版本：不靠版本号或哈希白名单，仅靠 .NET 元数据 + IL 结构启发式修补。"""
         version = "2.1.0.4419"
-        main = self._copy_version(version)
+        source = os.path.join(VERSION_DIRS[version], remote_key.FILE_NAME)
+        if not os.path.isfile(source):
+            self.skipTest(f"缺少 {version} 解包目录")
+        tmp = tempfile.mkdtemp(prefix="unknown-version-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        main = os.path.join(tmp, "Main")
+        os.makedirs(main)
+        shutil.copy2(source, os.path.join(main, remote_key.FILE_NAME))
         path = os.path.join(main, remote_key.FILE_NAME)
         with open(path, "ab") as fh:
-            fh.write(b"\x00" * 16)  # 改变哈希，不影响 PE 结构
+            fh.write(b"\x00" * 16)  # 改变哈希/版本未知，不影响 PE 结构
         state = remote_key.detect(main)
-        self.assertIsNone(state.version)  # 已知版本标签失效 = 模拟未知版本
+        self.assertIsNone(state.version)  # 路径里没有版本号
         self.assertEqual(state.state, "original")
-        self.assertEqual(state.offset, remote_key.KNOWN_TARGETS[version]["offset"])
+        self.assertEqual(state.offset, REGRESSION_SAMPLES[version]["offset"])
         applied = remote_key.apply_patch(main)
         self.assertTrue(applied["ok"], applied.get("message"))
         patched = remote_key.detect(main)

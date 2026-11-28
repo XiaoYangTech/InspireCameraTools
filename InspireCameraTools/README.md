@@ -15,7 +15,7 @@ Windows 桌面端「希沃视频展台（EasiCamera）」辅助工具箱，基�
 
 ## 运行要求
 
-- Windows 10 / 11（源码运行）；发布安装包另走 Py3.8.10 x64 + PyInstaller 5.13.2 的 **Win7 SP1 x64 兼容链**
+- Windows x64（源码运行）；发布安装包统一走 Python 3.8.10 x64 + PyInstaller 5.13.2，不按系统版本拆分
 - 源码运行：Python 3.10+（开发验证环境 Python 3.14 **32 位**，`D:\Software\python314\python.exe`）
 - 依赖（`requirements.txt`）：`ttkbootstrap==1.20.2`、`requests==2.33.0`、`pillow==12.2.0`
 - 没有展台硬件也能启动，相关页面显示「未连接」并优雅降级
@@ -58,7 +58,7 @@ python main.py --background        :: 后台模式（开机自启使用）
 
 ### 一键补丁：支持范围
 
-8 类功能、4 个官方版本（2.0.10.3816 / 2.0.10.4087 / 2.0.10.4229 / 2.1.0.4419），
+8 类功能、4 个已逆向验证的代表性版本（2.0.10.3816 / 2.0.10.4087 / 2.0.10.4229 / 2.1.0.4419；这是规则覆盖范围，不是版本白名单/黑名单），
 共 14 个版本-功能组合、16 处字节级补丁点；完整的版本-功能矩阵见根 [README.md「一键补丁」](../README.md#一键补丁支持的版本与功能矩阵)。
 
 - 规则模块：`core/rules/v2_*.py`（一版一模块，导出 `RULES`），新增版本只加模块、不改引擎接口。
@@ -97,31 +97,25 @@ HID 只读监听，不占设备。
 
 输入帧解析：`BB CC 02`（灯状态）、`BB CC 05`（机身灯按键）、`BB CC 01 <n>`（按键 1~5）、
 `BB CC 04 01`（心跳，自动应答）、`BB CC 06`（MCU 版本）、`BB CC 0C`（镜头盖）等；
-VID 兜底 `0x1FF7` / `0x254A`，机型白名单见 `core/hid.py::MODELS`。
+VID 兜底 `0x1FF7` / `0x254A`，机型识别表见 `core/hid.py::MODELS`。
 
 ---
 
-## 打包
+## 打包（Windows x64 发布链）
 
 ```bat
-:: 现代环境（Nuitka standalone，非 Win7 目标）
-D:\Software\python314\python.exe build\build_nuitka.py
-:: 产物：build\nuitka_dist\InspireCameraTools.dist\
+:: 对外发布：Python 3.8.10 x64 + PyInstaller 5.13.2，产物为通用 Windows x64 安装包
+D:\tools\python38\python.exe build\build_py38.py
+:: 产物：build\py38_dist\InspireCameraTools\
 
-:: 备选：PyInstaller one-folder
-D:\Software\python314\python.exe build\build.py
-:: 产物：dist\InspireCameraTools\
-
-:: Win7 SP1 x64 兼容链（对外发布用，Python 3.8.10 x64 + PyInstaller 5.13.2）
-:: 以下两条在仓库根目录执行
+:: 在仓库根目录生成 NSIS 安装包
 cd ..
-python InspireCameraTools\build\build_win7.py
-:: 产物：InspireCameraTools\build\win7_dist\InspireCameraTools\
-
-:: NSIS 安装包（安装 NSIS 3.x 后；默认优先 Nuitka 产物，也可 --source 指定）
-python build\build_installer.py --source InspireCameraTools\build\win7_dist\InspireCameraTools
+python build\build_installer.py --source InspireCameraTools\build\py38_dist\InspireCameraTools
 :: 产物：release\InspireCameraTools-1.0.0-Setup.exe
 ```
+
+本地开发/调试也可用 `build\build_nuitka.py` 或 `build\build.py`，但**对外 Release 只用上面的 3.8 x64 链**；
+依赖清单见根 `requirements-py38.txt`，环境说明见 `packaging/py38/README.md`。
 
 安装包约定（与根 README 一致）：per-machine（`RequestExecutionLevel admin`）、`$PROGRAMFILES64` 安装、
 默认英文目录 `C:\Program Files\InspireWorks\InspireCameraTools`、允许更改安装位置、桌面/开始菜单快捷方式与标准卸载项；

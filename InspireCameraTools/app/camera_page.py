@@ -496,7 +496,7 @@ class CameraPage(BasePage):
         if state.state == "missing":
             return "未找到 EasiCamera 安装目录：请先在「设置与关于」页选择安装目录，或先安装/解包 EasiCamera。"
         if state.state == "unsupported":
-            return "未在 Communication.dll 中找到可修补的门控结构（版本差异过大）；一键相机继续使用 UI 自动化。"
+            return "启发式未在 Communication.dll 中找到可修补的结构（不是版本黑名单）；一键相机继续使用 UI 自动化。"
         if state.state == "original":
             offset = f"（自动识别补丁点 {hex(state.offset)}）" if state.offset else ""
             return (

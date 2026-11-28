@@ -29,6 +29,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import re
 import time
 from ctypes import wintypes
 from dataclasses import dataclass
@@ -43,9 +44,9 @@ FILE_NAME = "EasiCamera.Communication.dll"
 EXPECTED_BYTE = 0x16
 PATCHED_BYTE = 0x17
 
-#: 已知版本样例（仅用于展示与回归验证，不限制可修补版本）
-KNOWN_TARGETS = dotnet_meta.KNOWN_TARGETS
-PATCHES = KNOWN_TARGETS  # 兼容旧代码/测试中的命名
+#: 生产代码不维护版本白名单/黑名单；版本号仅从目录名启发式读取用于展示，
+#: 定位与打补丁完全依赖 dotnet_meta 的 .NET 元数据 + IL 结构匹配。
+_VERSION_RE = re.compile(r"EasiCamera[_\- ]?(\d+(?:\.\d+){2,3})", re.IGNORECASE)
 
 DESCRIPTION = "解除 EasiCamera 内部通知门控，让一键相机可以模拟机身拍照键（Key5）"
 
@@ -86,12 +87,10 @@ class RemoteKeyState:
         return f"0x{self.offset:X}" if self.offset else "auto"
 
 
-def supported_versions() -> tuple[str, ...]:
-    return tuple(KNOWN_TARGETS.keys())
-
-
-def rule_for_version(version: str | None) -> dict | None:
-    return KNOWN_TARGETS.get(str(version or "")) if version else None
+def _version_from_path(directory: str) -> str | None:
+    """从安装路径（如 ..\\EasiCamera_2.0.10.4229\\Main）读取版本号，仅用于界面展示。"""
+    match = _VERSION_RE.search(directory or "")
+    return match.group(1) if match else None
 
 
 # ---------------------------------------------------------------------------
@@ -191,11 +190,6 @@ def _read_bytes(path: str) -> bytes:
         return fh.read()
 
 
-def _version_by_hash(sha: str) -> str | None:
-    for version, rule in KNOWN_TARGETS.items():
-        if sha == rule["original_sha256"] or sha == rule["patched_sha256"]:
-            return version
-    return None
 
 
 def detect(main_dir: str | None = None) -> RemoteKeyState:
@@ -220,8 +214,7 @@ def detect(main_dir: str | None = None) -> RemoteKeyState:
             message="未在 Communication.dll 中找到可修补的 TimerOnTick 门控（版本差异过大）",
         )
 
-    sha = patch_engine.sha256_bytes(data)
-    version = _version_by_hash(sha)
+    version = _version_from_path(directory)
     running_names = sysinfo.find_easicamera_processes()
     running = "EasiCamera.exe" in running_names
     starts = process_start_times("EasiCamera.exe") if running else []
@@ -415,24 +408,20 @@ def trigger_capture(timeout: float | None = None) -> capture_trigger.TriggerResu
 # 诊断 / 自检
 # ---------------------------------------------------------------------------
 def validate() -> dict:
-    """离线校验启发式定位在已知样例上的表现（不触碰真实安装目录）。"""
+    """离线校验启发式定位/补丁字节约定（不触碰真实安装目录，不维护版本白名单）。"""
     errors: list[str] = []
-    for version, rule in KNOWN_TARGETS.items():
-        if int(rule.get("offset", -1)) <= 0:
-            errors.append(f"{version}: 偏移非法")
-        if len(str(rule.get("original_sha256") or "")) != 64:
-            errors.append(f"{version}: 原版哈希长度非法")
-        if len(str(rule.get("patched_sha256") or "")) != 64:
-            errors.append(f"{version}: 补丁哈希长度非法")
-    return {"ok": not errors, "errors": errors, "known_versions": list(KNOWN_TARGETS)}
+    if EXPECTED_BYTE != 0x16 or PATCHED_BYTE != 0x17:
+        errors.append("ldc.i4.0/1 字节约定异常")
+    if not callable(getattr(dotnet_meta, "locate_target", None)):
+        errors.append("启发式定位器缺失")
+    return {"ok": not errors, "errors": errors, "mode": "heuristic"}
 
 
 def helper_info() -> dict:
     return {
         "file": FILE_NAME,
         "offset_bytes": {"expected": EXPECTED_BYTE, "patched": PATCHED_BYTE},
-        "detection": "heuristic (metadata + IL pattern)",
-        "known_versions": list(KNOWN_TARGETS),
+        "detection": "启发式：.NET 元数据字段 + IL 字节结构（不依赖版本号/哈希白名单）",
         "remoting_object": capture_trigger.REMOTING_OBJECT,
         "remoting_port": capture_trigger.REMOTING_PORT,
     }

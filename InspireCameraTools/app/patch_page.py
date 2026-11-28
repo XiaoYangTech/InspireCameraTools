@@ -570,7 +570,7 @@ class PatchPage(BasePage):
                 detected = engine.detect_version(resolved)
                 data["detected"] = detected
                 if detected is None:
-                    data["errors"].append("无法识别该目录下的 EasiCamera 版本（可能版本不在支持列表中）。")
+                    data["errors"].append("无法识别该目录下的 EasiCamera 版本（该版本尚未逆向，或文件结构不匹配；不是版本黑名单，不会改动任何文件）。")
                     return data
                 version = getattr(detected, "version", "")
                 try:

@@ -9,8 +9,8 @@ seewo-easicamera-analysis/
 # 应用打包产物与中间文件
 InspireCameraTools/dist/
 InspireCameraTools/build/_pyinstaller/
-InspireCameraTools/build/_pyinstaller_win7/
-InspireCameraTools/build/win7_dist/
+InspireCameraTools/build/_pyinstaller_py38/
+InspireCameraTools/build/py38_dist/
 InspireCameraTools/build/*.toc
 release/
 

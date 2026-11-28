@@ -46,40 +46,40 @@
 3. **只从候选池取**：已用代号登记在下方"已用"表末尾；新版本从"下一批候选"里按时间线取第一个合适的，
    取用后从候选移到已用。不得跨序取用、不得重复取用。
 4. **候选池保持储备**：每次发版只消耗 1 个，正文里始终保留 ≥6 个未用候选，避免过早用尽。
-5. **时间线只向前**：代号时间必须晚于上一版。只有在重新起算基线时才允许回头启用 1977 年之前的里程碑
-   （扫盲运动、院系调整、半工半读、两条腿走路……），且必须在 `RELEASE_NOTES.md` 引言里说明"重新起算"。
+5. **时间线只向前**：v1.0.0 以 1949 年「扫盲运动」为基线，后续版本必须晚于上一版；只有在重新起算基线
+   （例如 2.0 整体重写）时才允许回到更早节点，并须在 `RELEASE_NOTES.md` 引言里说明"重新起算"。
 
 ### 已用
 
 | 版本 | 代号 | 时间节点 | 为什么用它 |
 | --- | --- | --- | --- |
-| v1.0.0 | **恢复高考** | 1977 | 中断十年的高考重新开考，以考试重新立起标准。本项目同一时刻把版本线从旧的 v1.0.1 / v1.1.0 / v1.1.1 收回，统一以 **1.0.0** 为基线重新出发 —— "恢复"既是恢复考试，也是恢复版本号：先把地基重新钉稳，再往后走 |
+| v1.0.0 | **扫盲运动** | 1949–1956 | 新中国成立后第一次全国性扫盲运动，把识字教育从少数人推向普通大众。本项目的第一个公开版本也从"从零开始、面向所有人"这个起点出发：先把安装、兼容、核心功能打牢，让普通老师看得懂、装得上、用得了 |
 
-后续版本严格排在"恢复高考"之后的时间线上。
+后续版本严格排在"扫盲运动"之后的时间线上。
 
 ### 下一批候选（按时间线排列）
 
 | 序 | 代号 | 时间节点 | 备注 |
 | --- | --- | --- | --- |
-| 1 | 义务教育 | 1986《义务教育法》 | 立法确立九年义务教育，适合"立规则/立契约"类版本 |
-| 2 | 普九 | 1990s–2000s | 基本普及九年义务教育，适合"覆盖面/兼容更多机型版本"类版本 |
-| 3 | 素质教育 | 1999《关于深化教育改革全面推进素质教育的决定》 | 从应试转向全面，适合"体验/交互重做"类版本 |
-| 4 | 高校扩招 | 1999 起 | 规模跃升，适合"支持版本数、补丁点大幅增加"类版本 |
-| 5 | 两基攻坚 | 2000s | 基本普及九年义务教育 + 基本扫除青壮年文盲，适合"补短板/收尾历史遗留"类版本 |
-| 6 | 教育信息化 | 2010s（2010 教育规划纲要、2012「三通两平台」） | 适合"云服务/联网能力"类版本 |
-| 7 | 双减 | 2021 | 减轻作业负担与校外培训负担，适合"精简/去冗余/砍功能"类版本 |
-| 8 | 教育数字化 | 2022 起（国家教育数字化战略行动） | 适合"数据/远程/自动化"类版本 |
-| 9 | 教育强国 | 2023–2025（建设教育强国规划纲要） | 长线大目标，留给较大版本收束 |
-
-> 1977 年之前的里程碑（扫盲运动 1949–1956、院系调整 1952、半工半读/两条腿走路 1958 等）默认**不入列**，
-> 保留给"重新起算基线"的场合（例如 2.0 整体重写），见规则 5。
+| 1 | 院系调整 | 1952 | 全国高校院系结构重组，适合"结构重整 / 接口大改"类版本 |
+| 2 | 半工半读 | 1958（两条腿走路） | 教育路线探索，适合"双模式 / 兼容更多环境"类版本 |
+| 3 | 恢复高考 | 1977 | 中断十年后恢复考试，适合"回归 / 修复 / 重建信任"类版本 |
+| 4 | 义务教育 | 1986《义务教育法》 | 立法确立九年义务教育，适合"立规则 / 立契约"类版本 |
+| 5 | 普九 | 1990s–2000s | 基本普及九年义务教育，适合"覆盖面 / 兼容更多机型版本"类版本 |
+| 6 | 素质教育 | 1999《关于深化教育改革全面推进素质教育的决定》 | 从应试转向全面，适合"体验 / 交互重做"类版本 |
+| 7 | 高校扩招 | 1999 起 | 规模跃升，适合"支持版本数、补丁点大幅增加"类版本 |
+| 8 | 两基攻坚 | 2000s | 基本普及九年义务教育 + 基本扫除青壮年文盲，适合"补短板 / 收尾历史遗留"类版本 |
+| 9 | 教育信息化 | 2010s（2010 教育规划纲要、2012「三通两平台」） | 适合"云服务 / 联网能力"类版本 |
+| 10 | 双减 | 2021 | 减轻作业负担与校外培训负担，适合"精简 / 去冗余 / 砍功能"类版本 |
+| 11 | 教育数字化 | 2022 起（国家教育数字化战略行动） | 适合"数据 / 远程 / 自动化"类版本 |
+| 12 | 教育强国 | 2023–2025（建设教育强国规划纲要） | 长线大目标，留给较大版本收束 |
 
 ---
 
 ## 发布格式
 
 - **发布提交**：`feat: 发布 vX.X.X（开发代号：X）`
-  例：`feat: 发布 v1.0.0（开发代号：恢复高考）`
+  例：`feat: 发布 v1.0.0（开发代号：扫盲运动）`
 - **tag**：`vX.X.X`（纯版本号，不带代号、不带 `v` 以外的前缀），与提交中的版本号一致。
 - **`RELEASE_NOTES.md` 覆盖式维护**：根目录 `RELEASE_NOTES.md` 是**当版**说明的唯一载体。
   发版时必须用新版本说明**整体覆盖**旧内容，**禁止往上追加历史段落** —— 追加会让上一版内容重复出现在
@@ -102,27 +102,26 @@
 
 ## 打包与发布
 
-- **Win7 SP1 x64 兼容链（发布用）**：Python **3.8.10 x64** + **PyInstaller 5.13.2**，one-folder 构建
-  （`--uac-admin --windowed`，随包带 `assets/` 与 `core.rules`）。
-  约定文件：根 `requirements-win7.txt`（Py3.8 可用的依赖钉版）、`InspireCameraTools/build/build_win7.py`
-  （输出 `InspireCameraTools/build/win7_dist/InspireCameraTools/`）。所有源码必须保持 3.8 语法兼容
-  （`from __future__ import annotations`，不用 3.9+ 的 `list[int]` 运行期求值、`str.removeprefix` 等）。
-- **现代环境链（备选）**：Nuitka standalone，`python InspireCameraTools/build/build_nuitka.py`
-  → `InspireCameraTools/build/nuitka_dist/InspireCameraTools.dist/`。面向非 Win7 目标的分发方式；
-  README 里旧的"推荐 Nuitka"表述以本节为准 —— **对外发布给 Win7 用户只能走 Py3.8 + PyInstaller 链**。
+- **Windows x64 发布链（唯一发布方式）**：Python **3.8.10 x64** + **PyInstaller 5.13.2**，
+  one-folder 构建（`--uac-admin --windowed`，随包带 `assets/` 与 `core.rules`）。
+  约定文件：根 `requirements-py38.txt`（Py3.8 依赖钉版）、`InspireCameraTools/build/build_py38.py`
+  （输出 `InspireCameraTools/build/py38_dist/InspireCameraTools/`）。所有源码保持 3.8 语法兼容。
+  **不按系统版本区分、不单独出兼容版**：只产出一个 Windows x64 安装包。
+- **现代开发链（仅本地开发/调试，不对外发布）**：`python InspireCameraTools/build/build_nuitka.py` 可出 Nuitka
+  standalone；或 `python InspireCameraTools/build/build.py` 出 PyInstaller 现代版。对外 Release 只用上面的 3.8 x64 链。
 - **NSIS 安装包（per-machine + UAC）**：`build/installer.nsi` + `build/build_installer.py`，
   `RequestExecutionLevel admin`、`InstallDirRegKey HKLM`、`$PROGRAMFILES64` 安装，
   安装/卸载都需要管理员权限（一次 UAC）；保留"允许用户更改安装目录"、桌面与开始菜单快捷方式、标准卸载项。
 - **默认安装目录必须是英文路径**：`C:\Program Files\InspireWorks\InspireCameraTools`
   （`$PROGRAMFILES64\InspireWorks\InspireCameraTools`），不要改成中文目录。
-- **产物命名**：`release/InspireCameraTools-x.x.x-Setup.exe`
-  （Win7 专用变体可加后缀，如 `InspireCameraTools-1.0.0-Setup-win7-x64.exe`）。
+- **产物命名**：`release/InspireCameraTools-x.x.x-Setup.exe`（唯一安装包，不加系统版本后缀）。
   `release/` 不入库，附件与 `SHA256SUMS.txt` 上传到对应 tag 的 Release。
 - **tag 触发云构建**：推送 `v*` tag 后在 GitHub Actions `windows-latest` 上执行
-  「Py3.8 安装 → `build_win7.py` → `choco install nsis` → `build_installer.py --source …` →
-  上传 `release/*Setup*.exe` 到该 tag 的 Release」。CI 只做构建与上传，**不自动改版本号、不自动生成正文**。
-- 本地一键打包顺序（Win7 链）：
-  `python InspireCameraTools/build/build_win7.py` → `python build/build_installer.py --source InspireCameraTools/build/win7_dist/InspireCameraTools`。
+  「Python 3.8.10 x64 → `build_py38.py` → `choco install nsis` → `build_installer.py --source …` →
+  上传 `release/InspireCameraTools-<版本>-Setup.exe` 到该 tag 的 Release」。CI 只做构建与上传，
+  **不自动改版本号、不自动生成正文**。
+- 本地一键打包：`python InspireCameraTools/build/build_py38.py` →
+  `python build/build_installer.py --source InspireCameraTools/build/py38_dist/InspireCameraTools`。
 
 ---
 
@@ -140,7 +139,7 @@ InspireCameraTools/
 │   ├── hid.py / sysinfo.py / downloader.py / startup.py / settings.py / cli.py
 ├── assets/                 # 图标与运行时资源
 ├── tests/                  # unittest 自测（补丁引擎、路径、云、远控、拍照触发）
-└── build/                  # build.py / build_nuitka.py / build_win7.py / *.spec
+└── build/                  # build.py / build_nuitka.py / build_py38.py / *.spec
 ```
 
 - **规则模块约定**：`core/rules/vX_Y_Z_XXXX.py` 一版一模块，导出 `RULES` 字典，键为 `core/features.py`
@@ -148,8 +147,9 @@ InspireCameraTools/
   `analysis/<版本>/` 分析记录 + 校验脚本，不改引擎接口；接口真要变先打招呼。
 - **补丁质量红线**：优先**等长 IL 替换**（不改方法体长度、不动 PE 布局）；打前逐字节校验原字节，
   打后校验哈希；必须自动备份、可一键恢复；改 BAML 要格外谨慎。
-- **不要用整文件哈希当唯一判据**：机身拍照键规则走启发式 —— `dotnet_meta` 解析 .NET 元数据定位
-  `_needNotify` 字段，再按 IL 模式在 `TimerOnTick` 里定位 `ldc.i4.0`；四个已知版本只作回归样例。
+- **机身拍照键只用启发式，不维护版本白名单/黑名单**：`dotnet_meta` 解析 .NET 元数据定位
+  `_needNotify` 字段，再按 IL 模式在 `TimerOnTick` 里定位 `ldc.i4.0`；生产代码不读取版本号/哈希表，
+  四个代表性版本只作回归测试样本。
 - **自测**（提交前至少在 `InspireCameraTools/` 下跑通）：
   ```
   python -m unittest discover -s tests -v
@@ -174,6 +174,6 @@ InspireCameraTools/
 
 ---
 
-> Win7 链与云构建已落地：根 `requirements-win7.txt`、`InspireCameraTools/build/build_win7.py`、
-> `packaging/win7/`（环境/验证/风险说明）、`.github/workflows/release.yml`（tag 触发）。
-> 本文件为长期契约；后续如改链路，先改本文件再改脚本。
+> 发布链与云构建：根 `requirements-py38.txt`、`InspireCameraTools/build/build_py38.py`、
+> `packaging/py38/`（环境/验证/风险说明）、`.github/workflows/release.yml`（tag 触发）。
+> 只出一个 Windows x64 安装包，不按系统版本拆分。本文件为长期契约；改链路先改本文件再改脚本。

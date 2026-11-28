@@ -5,7 +5,8 @@
 再扫描 IL 中 ``ldarg.0; ldc.i4.0; stfld <_needNotify>; ...`` 的字节模式，
 直接定位 ``TimerOnTick`` 里的 ``ldc.i4.0``（0x16）并改为 ``ldc.i4.1``（0x17）。
 
-四个已知版本只用于回归验证；任意版本只要字段名/IL 结构相似即可识别并修补。
+生产路径不读取任何版本号/哈希列表：任意版本只要 .NET 字段名/IL 结构相似即可识别并修补；
+四个代表性版本仅作为测试样本（tests/test_remote_key.py）。
 """
 
 from __future__ import annotations
@@ -13,29 +14,8 @@ from __future__ import annotations
 import struct
 from dataclasses import dataclass
 
-#: 已知版本（仅作回归验证/展示，不用于限制）
-KNOWN_TARGETS: dict[str, dict] = {
-    "2.0.10.3816": {
-        "offset": 0x28DE,
-        "original_sha256": "a6ae0ee03ba60eb2eba1c4a9e5358266c1039f29a06cf5ba2045312eb2520a63",
-        "patched_sha256": "d049b2f62b404e1bdb70903b7c1b97f394d5cdd7202d2848cf850f1cee7a08b4",
-    },
-    "2.0.10.4087": {
-        "offset": 0x2946,
-        "original_sha256": "53fc95db0c2d6048b0d21aaad9719f50bc5123869389311f61e22af6c6a8d350",
-        "patched_sha256": "6be0c576d6a8654c88b92650f4ce423bf0e98f0f273dc1d4b00f93fd05cd5a0a",
-    },
-    "2.0.10.4229": {
-        "offset": 0x29BA,
-        "original_sha256": "c353386d6cfa8166644a85f20757277f8959a94e72ce843e6437a59d6642f4d7",
-        "patched_sha256": "ff68529231e5eed28f4342df8364fc7e684a1229e2073bea3984c5b229bb2514",
-    },
-    "2.1.0.4419": {
-        "offset": 0x29BA,
-        "original_sha256": "8f8adc68eb0a26df895696c348670d54a85704a27586227785876a2242105aa9",
-        "patched_sha256": "bc1a1a98fff0f14baeed3b9f54f73b25cf65e5ad34028869191519c44841ffe5",
-    },
-}
+#: 生产代码不维护版本号/哈希样本列表；版本号只用作界面展示，定位完全走启发式。
+#: 回归测试的四个代表性版本样本放在 tests/test_remote_key.py 的 REGRESSION_SAMPLES 中。
 
 #: 目标字段名（优先精确；找不到时用包含匹配，兼容改名/混淆）
 FIELD_NAME = "_needNotify"

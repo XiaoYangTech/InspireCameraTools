@@ -18,13 +18,13 @@
 
 亿方展台管家（InspireCameraTools）是一款面向 **希沃视频展台（EasiCamera）** 的 Windows 桌面工具，用 Python + ttkbootstrap 写成。它不重写展台软件，只做两件事：**把官方软件挡住的用法放开**，以及**把展台硬件用起来**。
 
-- **一键补丁**：对 `EasiCamera.UI.dll`、`EasiCamera.Business.dll`、`EasiCamera.Util.dll` 等文件做**字节级等长 IL 补丁**，覆盖 **4 个官方版本**（2.0.10.3816 / 2.0.10.4087 / 2.0.10.4229 / 2.1.0.4419）、**8 类功能**、**14 个版本-功能组合**、共 **16 处补丁点**；打前逐字节校验原字节，打后可一键恢复，应用前自动备份。
+- **一键补丁**：对 `EasiCamera.UI.dll`、`EasiCamera.Business.dll` 等文件做**字节级等长 IL 补丁**。目前已逆向验证 **4 个代表性版本**（2.0.10.3816 / 2.0.10.4087 / 2.0.10.4229 / 2.1.0.4419）、8 类功能、14 个版本-功能组合、共 16 处补丁点；这 4 个版本是**规则覆盖样例，不是版本白名单/黑名单**——未列入的版本不会被修改，会明确提示"尚未逆向"。打前逐字节校验原字节，打后可一键恢复，应用前自动备份。
 - **状态调试**：纯 ctypes 直接读写展台 HID（`hid.dll` / SetupAPI），灯控、触摸指示灯、MCU 版本、原始帧与按键日志、心跳应答。
 - **历史版本下载**：从希沃软件包接口拉取 Windows 全量历史版本，支持搜索与断点续传，想退回旧版随时退。
 - **破坏自动更新**：检测并阻断展台软件自动升级覆盖补丁（更新器、计划任务、服务、缓存），可一键还原。
 - **一键相机**：把展台机身的**补光灯实体键**映射成**拍照键**，一键一拍。
 
-当前版本 **v1.0.0**（开发代号「恢复高考」），以 **GPL-3.0** 开源。
+当前版本 **v1.0.0**（开发代号「扫盲运动」），以 **GPL-3.0** 开源。
 
 ## 先看这 7 个问题
 
@@ -117,8 +117,8 @@
 
 - **一键补丁（字节级 IL）**：4 个官方版本、8 类功能、14 个版本-功能组合、16 处补丁点；优先等长替换（不改方法体长度、不动 PE 布局），打前逐字节校验、打后校验哈希，失败整体回滚。
 - **自动备份与恢复**：应用前备份到 `<Main>\..\_InspirePatchBackup\<时间戳>\`，界面一键恢复最新备份；应用前检测 `EasiCamera.exe` / `EasiCameraGuardian.exe` 是否在运行。
-- **不靠哈希白名单的启发式定位**：机身拍照键补丁用 `dotnet_meta` 解析 .NET 元数据定位 `_needNotify` 字段，再按 IL 字节模式在 `TimerOnTick` 里找 `ldc.i4.0`；任意版本只要结构匹配即可识别，四个已知版本仅作回归样例（已用 ILSpy 反编译 + .NET 反射运行时验证：原版 `_needNotify=False`，补丁版 `True`）。
-- **状态调试（HID）**：28 条机型 / VID-PID 白名单（SC01–SC31、F 系列、视熙兜底）；开关补光灯（25/50/70 三档）、触摸灯开/关/闪、查 MCU 版本、原始帧日志、物理按键事件、心跳自动应答；按键/帧监听以只读方式打开，不占用设备（灯控才向展台控制口发命令）。
+- **完全启发式的机身拍照键补丁（无版本白名单/黑名单）**：用 `dotnet_meta` 解析 .NET 元数据定位 `_needNotify` 字段，再按 IL 字节模式在 `TimerOnTick` 里找 `ldc.i4.0`；**生产代码不读取版本号或文件哈希表**，任意版本只要结构匹配即可识别、备份、修补，四个代表性版本仅作回归测试样本（ILSpy + .NET 反射验证：原版 `_needNotify=False`，补丁版 `True`）。
+- **状态调试（HID）**：28 条机型识别表（VID/PID）（SC01–SC31、F 系列、视熙兜底）；开关补光灯（25/50/70 三档）、触摸灯开/关/闪、查 MCU 版本、原始帧日志、物理按键事件、心跳自动应答；按键/帧监听以只读方式打开，不占用设备（灯控才向展台控制口发命令）。
 - **历史版本下载**：对接希沃软件包接口，Windows 版本按发布时间倒序，支持搜索、断点续传、下载进度与打开目录。
 - **破坏自动更新**：检测更新器文件、专属计划任务、服务、更新缓存、防火墙与 hosts；执行时只重命名本产品更新器 + 清理专属缓存 + 禁用专属任务/服务（不触碰共享 `EasiUpdate` 服务与主程序），可还原。
 - **一键相机**：机身补光灯键 → 拍照；800ms 防抖；支持后台模式与开机自启；提供补丁状态、修复、恢复原版与诊断。
@@ -126,7 +126,7 @@
 - **权限与自启**：主程序整体请求管理员权限（UAC 一次）；管理员模式下开机自启用「登录时运行、最高权限」的计划任务（不弹 UAC），旧 HKCU Run 自启自动清理。
 - **高 DPI 与降级**：Per-Monitor v2 感知 + `tk scaling`，100% 缩放默认 1200×800（最小 1000×680）；无展台 / 未装 EasiCamera / 断网时优雅降级，不崩溃。
 
-## 一键补丁：支持的版本与功能矩阵
+## 一键补丁：已验证的版本与功能矩阵（非版本白名单）
 
 | 功能（feature id） | 2.0.10.3816 | 2.0.10.4087 | 2.0.10.4229 | 2.1.0.4419 |
 | --- | :-: | :-: | :-: | :-: |
@@ -151,7 +151,7 @@ SeewoCamera/
 │   ├── core/                    # patch_engine、features、rules/v2_*.py、autoupdate、hid、downloader、startup、cli
 │   ├── assets/                  # 图标与运行时资源（含 app.ico、remoting 助手）
 │   ├── tests/                   # unittest 自测
-│   └── build/                   # build.py / build_nuitka.py（Win7 发布链另含 build_win7.py）
+│   └── build/                   # build_py38.py（发布链）/ build_nuitka.py（可选）
 ├── build/                       # 安装包：build_installer.py + installer.nsi
 ├── docs/screenshots/            # README 界面截图（v1.0.0）
 ├── analysis/                    # 各版本逆向证据与可用性矩阵（4087 / 3816 / 4229_4419 / capture-trigger）
@@ -167,12 +167,10 @@ SeewoCamera/
 
 | 安装包 | 说明 |
 | --- | --- |
-| `InspireCameraTools-1.0.0-Setup.exe` | NSIS 安装包；**per-machine 安装**，需要管理员权限（一次 UAC）；默认安装目录 `C:\Program Files\InspireWorks\InspireCameraTools`，安装时可更改 |
-| `InspireCameraTools-1.0.0-Setup-win7-x64.exe` | 打 `v*` tag 后由云端构建产出并规范化命名的安装包（Python 3.8.10 x64 + PyInstaller 5.13.2 链，Windows 7 SP1 x64 起可运行）；未经云端构建的 Release 可能只提供上面那个默认包，见「构建与发布」 |
+| `InspireCameraTools-1.0.0-Setup.exe` | 唯一的 Windows x64 安装包；NSIS **per-machine 安装**，需要管理员权限（一次 UAC）；默认安装目录 `C:\Program Files\InspireWorks\InspireCameraTools`，安装时可更改 |
 
 安装包附带桌面与开始菜单快捷方式、标准卸载信息；静默安装：`Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）。
-
-**Windows 7 用户注意**：Win7 SP1 x64 请使用 `win7-x64` 变体（现代 Python 打出的包在 Win7 上无法启动）；其他系统用默认安装包即可。
+只提供这一个 Windows x64 安装包，不按系统版本拆分兼容变体。
 
 ### 权限与 Program Files 说明
 
@@ -195,43 +193,46 @@ python main.py
 
 ## 构建与发布
 
-### 现代环境（Nuitka 推荐，非 Win7 目标）
+### 发布链（Windows x64）
+
+对外发布的安装包只走一条链：**Python 3.8.10 x64 + PyInstaller 5.13.2**，产物是通用 Windows x64 安装包，
+不区分系统版本：
 
 ```bat
+D:\tools\python38\python.exe InspireCameraTools\build\build_py38.py
+:: 产物：InspireCameraTools\build\py38_dist\InspireCameraTools\
+
+python build\build_installer.py --source InspireCameraTools\build\py38_dist\InspireCameraTools
+:: 产物：release\InspireCameraTools-1.0.0-Setup.exe
+```
+
+依赖清单见 `requirements-py38.txt`，环境/验证说明见 `packaging/py38/README.md`；源码保持 Python 3.8 语法兼容。
+
+### 本地开发构建（可选，不用于发布）
+
+```bat
+:: Nuitka standalone（本地开发/调试）
 python InspireCameraTools\build\build_nuitka.py
-:: 产物：InspireCameraTools\build\nuitka_dist\InspireCameraTools.dist\
+
+:: 或 PyInstaller 现代版
+python InspireCameraTools\build\build.py
 ```
 
-备选 PyInstaller one-folder：`python InspireCameraTools\build\build.py` → `InspireCameraTools\dist\InspireCameraTools\`。
+### NSIS 安装包
 
-### Windows 7 SP1 x64 兼容链（对外发布用）
-
-对外发布的安装包走 **Python 3.8.10 x64 + PyInstaller 5.13.2**（Win7 能用的最后一版 x64 Python）：
-
-```bat
-python InspireCameraTools\build\build_win7.py
-:: 产物：InspireCameraTools\build\win7_dist\InspireCameraTools\
-
-python build\build_installer.py --source InspireCameraTools\build\win7_dist\InspireCameraTools ^
-  --out-name InspireCameraTools-1.0.0-Setup-win7-x64.exe
-:: 产物：release\InspireCameraTools-1.0.0-Setup-win7-x64.exe
-```
-
-Win7 兼容链的依赖清单与脚本为 `requirements-win7.txt`、`InspireCameraTools\build\build_win7.py`，说明见 `packaging\win7\README.md`（属于 v1.0.0 发布链的一部分，源码保持 3.8 语法兼容）；已用 Python 3.8.10 x64 + PyInstaller 5.13.2 实测构建、自检与 NSIS 打包通过；云构建同样走这条链。
-
-### NSIS 安装包（两条链共用）
-
-安装 NSIS 3.x 后执行 `python build\build_installer.py`，脚本自动挑选 Nuitka/PyInstaller 产物（也可 `--source` 指定），默认输出 `release\InspireCameraTools-1.0.0-Setup.exe`。安装包约定：`RequestExecutionLevel admin`、`$PROGRAMFILES64` 安装、`InstallDirRegKey HKLM` 记忆安装位置、允许更改安装目录。
+安装 NSIS 3.x 后执行 `python build\build_installer.py`（也可 `--source` 指定分发目录），默认输出
+`release\InspireCameraTools-1.0.0-Setup.exe`。安装包约定：`RequestExecutionLevel admin`、`$PROGRAMFILES64`
+安装、`InstallDirRegKey HKLM` 记忆安装位置、允许更改安装目录。
 
 ### tag 触发云端构建
 
 `.github/workflows/release.yml` 在推送 `v*` 标签（或 Actions 手动填入 tag）时触发，在 `windows-latest` 上：
 
 1. `actions/setup-python` 装 Python 3.8.10 x64（并断言版本/架构）；
-2. `pip install -r requirements-win7.txt` + `pyinstaller==5.13.2`；
-3. 运行 `build_win7.py` 打 one-folder 分发版（校验主程序声明 `requireAdministrator`）；
-4. `choco install nsis` 后 `python build/build_installer.py --source InspireCameraTools/build/win7_dist/InspireCameraTools`；
-5. 校验安装包版本与 tag 一致，规范化命名为 `InspireCameraTools-<x.y.z>-Setup-win7-x64.exe`；
+2. `pip install -r requirements-py38.txt` + `pyinstaller==5.13.2`；
+3. 运行 `build_py38.py` 打 one-folder 分发版（校验主程序声明 `requireAdministrator`）；
+4. `choco install nsis` 后 `python build/build_installer.py --source InspireCameraTools/build/py38_dist/InspireCameraTools`；
+5. 校验安装包版本与 tag 一致，规范化为 `InspireCameraTools-<x.y.z>-Setup.exe`；
 6. 用 `softprops/action-gh-release` 上传 `release/*Setup*.exe`，**Release 正文取自根目录 `RELEASE_NOTES.md`**（不自动生成正文）。
 
 本仓库没有 `.cnb.yml` 流水线约定，CNB 侧仅作镜像，不额外配置构建。
