@@ -31,6 +31,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Windows CI/控制台的默认代码页可能不是 UTF-8，中文日志会直接抛 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        pass
+
 APP_DIR = Path(__file__).resolve().parent.parent
 APP_NAME = "InspireCameraTools"
 ENTRY = APP_DIR / "main.py"
@@ -177,12 +184,12 @@ def verify(exe: Path | None = None) -> int:
         print(f"[verify] 未找到打包产物：{exe}")
         return 3
     print(f"[verify] 启动 {exe} --version …")
-    completed = subprocess.run([str(exe), "--version"], capture_output=True, text=True, timeout=120)
+    completed = subprocess.run([str(exe), "--version"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     print(f"[verify] 退出码 {completed.returncode}，输出：{(completed.stdout or '').strip()}")
     if completed.returncode != 0:
         return 1
     print(f"[verify] 启动 {exe} --self-check（资源/主题/补丁规则/HID）…")
-    completed = subprocess.run([str(exe), "--self-check"], capture_output=True, text=True, timeout=180)
+    completed = subprocess.run([str(exe), "--self-check"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
     output = (completed.stdout or "").strip()
     print(f"[verify] 退出码 {completed.returncode}")
     for line in output.splitlines()[-40:]:
@@ -191,7 +198,7 @@ def verify(exe: Path | None = None) -> int:
         print("[verify] 自检失败，请检查上面的 FAIL 项")
         return 1
     print(f"[verify] 启动 {exe} --smoke-test（约 5 秒）…")
-    completed = subprocess.run([str(exe), "--smoke-test"], capture_output=True, text=True, timeout=90)
+    completed = subprocess.run([str(exe), "--smoke-test"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=90)
     print(f"[verify] 退出码 {completed.returncode}，输出：{(completed.stdout or '').strip()[:500]}")
     if completed.returncode != 0:
         return 1

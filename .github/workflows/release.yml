@@ -39,6 +39,8 @@ jobs:
   build:
     name: Build Windows x64 installer
     runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
       - name: Resolve tag
         id: tag
