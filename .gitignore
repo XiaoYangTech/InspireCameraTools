@@ -9,6 +9,8 @@ seewo-easicamera-analysis/
 # 应用打包产物与中间文件
 InspireCameraTools/dist/
 InspireCameraTools/build/_pyinstaller/
+InspireCameraTools/build/_pyinstaller_win7/
+InspireCameraTools/build/win7_dist/
 InspireCameraTools/build/*.toc
 release/
 
@@ -32,3 +34,6 @@ Thumbs.db
 # Nuitka 构建产物
 InspireCameraTools/build/nuitka_dist/
 InspireCameraTools/build/nuitka_build/
+
+# 本地视频素材/Remotion 工程（不随仓库分发）
+video/

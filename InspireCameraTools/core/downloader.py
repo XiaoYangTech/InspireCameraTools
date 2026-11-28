@@ -21,7 +21,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional
 
 import requests
 
@@ -224,7 +224,9 @@ def parse_versions_payload(payload: dict) -> list[SoftVersion]:
 # ---------------------------------------------------------------------------
 # 文件下载
 # ---------------------------------------------------------------------------
-ProgressCallback = Callable[[int, int | None, float], None]
+# 注意：类型别名在模块导入时就会求值，Py3.8 不支持 ``int | None``，
+# 因此这里用 ``Optional[int]``（``from __future__ import annotations`` 只影响注解，不影响别名）。
+ProgressCallback = Callable[[int, Optional[int], float], None]
 
 
 @dataclass

@@ -1,0 +1,270 @@
+# 亿方展台管家 InspireCameraTools —— Windows x64（Win7 兼容）安装包云端构建与发布
+#
+# 触发：推送 v* 标签（也可在 Actions 页面手动填入已存在的 tag 触发）
+#
+# 流程（做法参考 InspireWorks/AnyThingDraw 的 .github/workflows/msbuild.yml：
+# tag 触发 → NSIS 打包 → 上传 GitHub Release，正文用仓库里的 RELEASE_NOTES.md）：
+#   1. Python 3.8.10 x64 —— Win7 SP1 x64 能用的最后一版 x64 Python，保证产物可在 Win7 运行
+#   2. PyInstaller 5.13.2 打 one-folder 分发版 → InspireCameraTools/build/win7_dist/InspireCameraTools
+#   3. choco 装 NSIS 后打 per-machine 安装包（RequestExecutionLevel admin，默认装到英文目录
+#      C:\Program Files\InspireWorks\InspireCameraTools，见 build/installer.nsi）
+#   4. release/*Setup*.exe 上传到当前 tag 的 Release；正文取自根目录 RELEASE_NOTES.md
+#      （AGENTS.md 契约：该文件是当版正文唯一载体，缺失即失败，不自动生成正文）
+#      禁止自动生成重复正文；两者都没有则构建失败
+#
+# 依赖的并行契约（由「Win7 x64 兼容打包」任务产出，未产出时本工作流在预检步骤明确报错退出）：
+#   - requirements-win7.txt                         Py3.8 可安装的依赖清单
+#   - InspireCameraTools/build/build_win7.py（或 build/build_win7.py）  PyInstaller 5.13.2 构建脚本
+# 已有约定（本仓库现状，勿在 CI 里改动）：build/build_installer.py、build/installer.nsi。
+#
+# CNB：本仓库只有 cnb 远端镜像（InspireWorks/InspireCameraTools），没有 .cnb.yml 流水线约定，
+# 因此不新增 CNB 构建配置；需要同步镜像时按兄弟仓库做法另加 gsync job。
+
+name: Build and Release (Windows x64)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的 tag（例如 v1.0.0，必须已存在于仓库）'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  build-windows-x64:
+    name: Windows x64 installer
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      PYTHONIOENCODING: utf-8
+      PYTHONUTF8: '1'
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: 安装 Python 3.8.10 x64（Win7 SP1 兼容）
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.8.10'
+          architecture: x64
+
+      - name: 预检构建脚本与依赖清单
+        id: preflight
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $required = @(
+            'requirements-win7.txt',
+            'build/build_installer.py',
+            'build/installer.nsi',
+            'InspireCameraTools/main.py'
+          )
+          $missing = @($required | Where-Object { -not (Test-Path -LiteralPath $_) })
+          if ($missing.Count -gt 0) {
+            foreach ($m in $missing) {
+              Write-Host "::error::缺少必需文件 $m（requirements-win7.txt 由「Win7 x64 兼容打包」任务产出，其余为仓库既有文件）"
+            }
+            exit 1
+          }
+
+          # build_win7.py 的位置：AGENTS.md 约定在 InspireCameraTools/build/，两处都认以便并行任务落地
+          $candidates = @('InspireCameraTools/build/build_win7.py', 'build/build_win7.py')
+          $script = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (-not $script) {
+            Write-Host '::error::未找到 Win7 打包脚本 InspireCameraTools/build/build_win7.py（或 build/build_win7.py）。该脚本由「Win7 x64 兼容打包」任务产出，请先合入后再打 tag。'
+            exit 1
+          }
+          Write-Host "使用打包脚本：$script"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "build_win7=$script"
+
+      - name: 安装依赖（requirements-win7.txt + PyInstaller 5.13.2）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # 解释器自检：必须是 3.8.10 x64，否则打出来的包在 Win7 上跑不起来
+          python -c "import sys, platform; print('Python', sys.version.split()[0], platform.architecture()[0]); assert sys.version_info[:3] == (3, 8, 10), sys.version; assert platform.architecture()[0] == '64bit'"
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::Python 解释器不是 3.8.10 x64'; exit 1 }
+
+          # pip 上限 24.x：25+ 不再支持 Py3.8
+          python -m pip install --disable-pip-version-check --upgrade "pip<25" setuptools wheel
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::pip 自升级失败'; exit 1 }
+
+          python -m pip install --disable-pip-version-check -r requirements-win7.txt
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::安装 requirements-win7.txt 失败（可与 Py3.8 兼容性有关）'; exit 1 }
+
+          # 显式固定打包器版本：PyInstaller 5.13.2 是最后一代支持 Win7 的稳定线
+          python -m pip install --disable-pip-version-check "pyinstaller==5.13.2"
+          if ($LASTEXITCODE -ne 0) { Write-Host '::error::安装 pyinstaller==5.13.2 失败'; exit 1 }
+
+          python -c "import PyInstaller; print('PyInstaller', PyInstaller.__version__)"
+
+      - name: 打包 Win7 兼容分发版（PyInstaller one-folder）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python "${{ steps.preflight.outputs.build_win7 }}"
+          if ($LASTEXITCODE -ne 0) { Write-Host "::error::build_win7.py 失败（退出码 $LASTEXITCODE）"; exit 1 }
+
+          $dist = 'InspireCameraTools/build/win7_dist/InspireCameraTools'
+          $exe = Join-Path $dist 'InspireCameraTools.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            Write-Host "::error::未生成分发版主程序 $exe"
+            exit 1
+          }
+          $files = @(Get-ChildItem -LiteralPath $dist -Recurse -File)
+          $sizeMb = [math]::Round((($files | Measure-Object -Property Length -Sum).Sum / 1MB), 1)
+          Write-Host "分发版：$dist（$($files.Count) 个文件，$sizeMb MB）"
+          if ($files.Count -lt 20) {
+            Write-Host "::error::分发版文件数异常（$($files.Count)），疑似 PyInstaller 收集不全（core.rules / app 需 --collect-submodules）"
+            exit 1
+          }
+
+          # 权限约定：主程序清单必须声明 requireAdministrator（build_win7.py 的 --uac-admin）
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $exe)))
+          if ($text -notmatch 'requireAdministrator') {
+            Write-Host '::error::主程序未声明 requireAdministrator（缺少 --uac-admin），与仓库权限约定不符'
+            exit 1
+          }
+          Write-Host 'OK：主程序声明 requireAdministrator'
+
+      - name: 安装 NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          # 1641/3010 是「已安装 / 需要重启」的成功码
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 1641 -and $LASTEXITCODE -ne 3010) {
+            Write-Host "::error::choco 安装 NSIS 失败（退出码 $LASTEXITCODE）"
+            exit 1
+          }
+          if (-not (Test-Path 'C:\Program Files (x86)\NSIS\makensis.exe')) {
+            Write-Host '::error::未找到 makensis.exe（build/build_installer.py 的候选路径包含 C:\Program Files (x86)\NSIS）'
+            exit 1
+          }
+
+      - name: 生成 NSIS 安装包（per-machine / UAC 管理员）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python build/build_installer.py --source InspireCameraTools/build/win7_dist/InspireCameraTools
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::build_installer.py 失败（退出码 $LASTEXITCODE）"
+            exit 1
+          }
+
+      - name: 校验并规范化安装包名（Windows x64 Setup）
+        id: package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $all = @(Get-ChildItem -Path 'release' -Filter '*Setup*.exe' -File -ErrorAction SilentlyContinue)
+          if ($all.Count -eq 0) {
+            Write-Host '::error::release/ 下没有生成 *Setup*.exe，请检查 build/installer.nsi 的 OutFile'
+            exit 1
+          }
+          $all | ForEach-Object { Write-Host ('构建产物：{0}（{1:N1} MB）' -f $_.Name, ($_.Length / 1MB)) }
+
+          $m = [regex]::Match($all[0].Name, '^InspireCameraTools-(\d+\.\d+\.\d+)-Setup')
+          if (-not $m.Success) {
+            Write-Host "::error::产物名不符合约定 InspireCameraTools-<x.y.z>-Setup.exe：$($all[0].Name)"
+            exit 1
+          }
+          $ver = $m.Groups[1].Value
+          $target = "InspireCameraTools-$ver-Setup-win7-x64.exe"
+
+          $keep = $all | Where-Object { $_.Name -eq $target } | Select-Object -First 1
+          if (-not $keep) {
+            $src = $all | Where-Object { $_.Name -ne $target } | Select-Object -First 1
+            if (-not $src) { Write-Host '::error::找不到可用的 Setup.exe'; exit 1 }
+            if (Test-Path -LiteralPath "release/$target") { Remove-Item -LiteralPath "release/$target" -Force }
+            Rename-Item -LiteralPath $src.FullName -NewName $target
+            $keep = Get-Item -LiteralPath "release/$target"
+          }
+          # 只留一份安装包，避免 Release 上出现重复附件
+          foreach ($f in $all) {
+            if ($f.FullName -ne $keep.FullName -and (Test-Path -LiteralPath $f.FullName)) {
+              Remove-Item -LiteralPath $f.FullName -Force
+            }
+          }
+
+          # tag 与安装包版本必须一致，避免把旧版本安装包发到新 tag 下
+          $tagVer = $env:TAG -replace '^v', ''
+          if ($tagVer -match '^\d+\.\d+\.\d+$') {
+            if ($tagVer -ne $ver) {
+              Write-Host "::error::安装包版本 $ver 与 tag $($env:TAG) 不一致：请把 build/build_installer.py 的 VERSION 同步为 $tagVer"
+              exit 1
+            }
+          } else {
+            Write-Host "::warning::tag $($env:TAG) 不是 x.y.z 形式，跳过版本一致性校验"
+          }
+
+          $sha = (Get-FileHash -LiteralPath $keep.FullName -Algorithm SHA256).Hash
+          $sizeMb = [math]::Round($keep.Length / 1MB, 1)
+          Write-Host "安装包：$($keep.Name)（$sizeMb MB，version $ver，SHA256 $sha）"
+
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "name=$target"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$ver"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "sha256=$sha"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "size_mb=$sizeMb"
+
+      - name: 准备 Release 正文
+        id: notes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # AGENTS.md 契约：根目录 RELEASE_NOTES.md 是当版正文唯一载体（整体覆盖，不追加）。
+          $src = 'RELEASE_NOTES.md'
+          if (-not (Test-Path -LiteralPath $src)) {
+            Write-Host '::error::找不到 Release 正文：需要根目录 RELEASE_NOTES.md（AGENTS.md 契约），不自动生成正文'
+            exit 1
+          }
+          Copy-Item -LiteralPath $src -Destination '.release-body.md' -Force
+          $len = (Get-Item -LiteralPath '.release-body.md').Length
+          if ($len -lt 10) {
+            Write-Host "::error::Release 正文来源 $src 内容为空（$len 字节）"
+            exit 1
+          }
+          Write-Host "Release 正文来源：$src（$len 字节）"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value 'body=.release-body.md'
+
+      - name: 上传安装包到 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: ${{ env.TAG }}
+          body_path: ${{ steps.notes.outputs.body }}
+          files: release/*Setup*.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          prerelease: ${{ contains(env.TAG, '-') }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 写入构建摘要
+        if: always()
+        shell: pwsh
+        run: |
+          $lines = @(
+            "## InspireCameraTools $($env:TAG)（Windows x64 / Win7 兼容）",
+            '',
+            '- 构建环境：Python 3.8.10 x64 + PyInstaller 5.13.2 + NSIS（per-machine，UAC 管理员）'
+          )
+          $name = '${{ steps.package.outputs.name }}'
+          if ($name) {
+            $lines += "- 安装包：$name（$('${{ steps.package.outputs.size_mb }}') MB）"
+            $lines += "- SHA256：$('${{ steps.package.outputs.sha256 }}')"
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append

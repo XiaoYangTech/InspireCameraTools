@@ -1,0 +1,19 @@
+﻿# 亿方展台管家（InspireCameraTools）— Windows 7 SP1 x64 兼容依赖
+#
+# 目标运行环境：Windows 7 SP1 x64（Python 3.8.10 是 python.org 最后支持 Win7 的 x64 发行版）
+# 安装：
+#   D:\tools\python38\python.exe -m pip install -r requirements-win7.txt
+#
+# 选版原则：全部为「有 cp38-win_amd64 轮子 / 纯 Python」且仍在 Py3.8 上的最后一个可用大版本，
+# 避免源码编译（Win7 机器通常没有 MSVC 工具链）。
+
+ttkbootstrap==1.10.1   # 界面主题框架；1.10.x 是仍支持 Py3.8 的稳定线（bootstrap-light 由程序动态注册）
+requests==2.31.0       # 历史版本 API / 文件下载；2.31 是 Py3.7+ 通吃的稳妥版本
+Pillow==9.5.0          # 图标资源加载 / 缩放；9.5.0 提供 cp38-win_amd64 轮子
+
+# 打包工具（仅在执行 InspireCameraTools/build/build_win7.py 时需要）
+# 5.13.2 是最后一个 bootloader 仍支持 Windows 7 的 PyInstaller 版本
+pyinstaller==5.13.2
+
+# 说明：pyinstaller-hooks-contrib 由 pip 按 Py3.8 约束自动解析，不在本文件钉死，
+# 否则会与新版 PyInstaller 的依赖下限冲突。

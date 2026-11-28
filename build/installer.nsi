@@ -25,8 +25,13 @@ Unicode true
 !define INSTALL_DIR   "$PROGRAMFILES64\InspireWorks\InspireCameraTools"
 !define UNINST_KEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\InspireCameraTools"
 
+; 产物文件名可由调用方覆盖（build_installer.py --out-name），默认保持原名不变
+!ifndef OUT_FILE
+  !define OUT_FILE "..\release\InspireCameraTools-${APP_VERSION}-Setup.exe"
+!endif
+
 Name "${APP_NAME}"
-OutFile "..\release\InspireCameraTools-${APP_VERSION}-Setup.exe"
+OutFile "${OUT_FILE}"
 InstallDir "${INSTALL_DIR}"
 InstallDirRegKey HKLM "${UNINST_KEY}" "InstallLocation"
 RequestExecutionLevel admin
