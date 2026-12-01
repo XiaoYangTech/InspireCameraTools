@@ -168,3 +168,66 @@ ldarg.0; ldc.i4.0; stfld _needNotify; ldarg.0; ldfld _timer; callvirt Timer.Stop
   不再作为允许列表；任意版本只要结构匹配即可“启用/恢复”；
 - 验证：启发式在四个样例上定位到的偏移与已知偏移完全一致；追加尾部字节改变哈希（模拟未知版本）
   仍能识别并成功修补/恢复；单元测试 89 个全部通过。
+
+
+---
+
+## 五、2026-12-01 更新：真因是 Business.dll 的「HID 已注册」门控，25 秒门控不是全部
+
+真机反馈："能识别展台灯被点击，但打了一键相机补丁也不拍照"。重新反编译 2.0.10.4229 /
+2.1.0.4419 的完整 `CommonHidComponent.HandleCameraHidMessage`（此前只验证了
+`RemotingNotifyCamera`），并在本机用解包版 EasiCamera 做了运行期对照实验，定位到第二道、
+也是正常使用场景下**真正生效**的门控。
+
+### 5.6 证据链
+
+| 证据 | 内容 |
+|---|---|
+| `RemotingNotifyCamera.Notify` | `try { if (_needNotify) { …HandleCameraHidMessage… } return true; } catch { return false; }`：**无论消息是否被处理都返回 true**。25 秒补丁后客户端拿到的 `ok=true` 只代表"没抛异常"，不代表拍到照 |
+| `CommonHidComponent.HandleCameraHidMessage` 开头 | `if (\u0010 \|\| pid != m_8 \|\| vid != m_7 \|\| …) return;`；`\u0010` 在 `Regist()` 里由 `HidDeviceCommunication.RegisterHidDevice(vid, pid)` 的返回值赋值 |
+| `HidDeviceCommunication.RegisterHidDevice` | `OpenDevice(DeviceMode.NonOverlapped, DeviceMode.NonOverlapped, ShareMode.ShareRead \| ShareMode.ShareWrite)`：共享打开，EasiCamera 正常连展台时注册**必然成功**，`\u0010 = true` → Remoting 通知被直接丢弃 |
+| 运行期对照实验（本机解包版 2.1.0.4419，无展台硬件） | 未打补丁、启动 >25s：`EasiCameraTrigger.exe remoting --pid 3921 --vid 8183 --message Key5` → `{"ok":true}`（空操作）；只打 25 秒补丁 → `{"ok":false}`（异常被 catch，说明通知已进入 `HandleCameraHidMessage`）。证明运输通道是好的，卡在第二道门 |
+
+结论：**25 秒门控解除后，`\u0010=true` 仍会让方法直接 return**。Guardian 转发的按键之所以"能用"，
+是因为 EasiCamera 同时在 `DataProcess` 里读同一 HID；而 Remoting 注入与"EasiCamera 自己读 HID"
+是两条路，后者成功就会关掉前者。这正好解释"识别灯键正常、补丁后仍不拍照"。
+
+### 5.7 补丁（第二处 1 字节，等长）
+
+`HandleCameraHidMessage` 开头 IL（4229/4419 字节级一致）：
+
+```
+02 7B 22 00 00 04 2C 01 2A 03 02 7B 1F 00 00 04 33
+ldarg.0; ldfld \u0010; brfalse.s +1; ret; ldarg.1; ldarg.0; ldfld pid; bne.un.s
+```
+
+把 `brfalse.s`（0x2C）改成 `br.s`（0x2B）：无论 `\u0010` 是否真都跳过 `ret`，继续做 pid/vid/
+HidMessage 校验与拍照分发。等长 1 字节，不改方法体长度；重复通知由方法内
+`LastKeyPressed/CanExecute`（800ms/90ms `DispatcherTimer`）去重，不会双拍。
+
+| 版本 | Business.dll 补丁偏移 | 原字节 | 补丁字节 |
+|---|---|---|---|
+| 2.0.10.4229 | `0x1FFB` | `2C` | `2B` |
+| 2.1.0.4419 | `0x201B` | `2C` | `2B` |
+
+定位仍是启发式（不维护版本表）：全文件匹配唯一
+`02 7B <bool 字段 token> 2C|2B 01 2A 03 02 7B <pid 字段 token> 33` 结构，补丁后复检为 `2B`。
+实现见 `InspireCameraTools/core/dotnet_meta.py::locate_hid_gate()` 与
+`InspireCameraTools/core/remote_key.py`（两处补丁一起应用/恢复，缺一显示"补丁不完整"）。
+
+### 5.8 结果确认
+
+`Notify` 的 true 不可信，因此触发流程改为：发送 Key5 → 监听
+`<盘符>:\EasiCameraPhoto\<日期>\` 是否出现新 `.jpg/.png`（`EC.Path.CurrentPhotoSaveFolder`，
+反编译 `AppPath` 得到），确认到新文件才算成功；否则回退 UI 自动化，同样以新照片为准。
+UIA 触发前若 EasiCamera 最小化，会先 `ShowWindow(SW_RESTORE)`——`CommandHelper.CanCaptureImage()`
+要求窗口未最小化，否则 `ECCommands.CaptureImage` 会被静默丢弃。
+
+### 5.9 验证与限制
+
+- 双补丁的定位/应用/恢复/字节校验在 2.0.10.4229、2.1.0.4419 解包副本上通过；补丁后 ILSpy
+  反编译为 `_ = \u0010; if (pid != …) …`，`ret` 早退消失；
+- 仍未在"真实展台 + 真机 EasiCamera"上跑通端到端（本机无展台硬件）；若实测仍失败，日志会明确
+  写"已发送 Key5 但未确认到新照片"，按提示检查相机视图/窗口状态，并用「检测拍照按钮」诊断；
+- `EasiCamera.Business.dll` 与 `EasiCamera.Communication.dll` 必须**同时**打补丁，只打一个时
+  UI 会提示补丁不完整并阻止使用 IPC 通道。

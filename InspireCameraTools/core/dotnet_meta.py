@@ -273,3 +273,68 @@ def locate_patched_target(data: bytes) -> PatchTarget | None:
                     continue
                 return PatchTarget(offset=index + 1, field_token=token, patched=True, mode="metadata")
     return None
+
+
+# ---------------------------------------------------------------------------
+# 目标 2：EasiCamera.Business.dll —— HandleCameraHidMessage 的「HID 已注册」早退门控
+# ---------------------------------------------------------------------------
+#: 目标文件（Main 目录下，与 Communication.dll 同目录）
+HID_GATE_FILE = "EasiCamera.Business.dll"
+#: brfalse.s（条件成立才跳过 ret）→ br.s（无条件跳过 ret）
+HID_GATE_ORIGINAL = 0x2C
+HID_GATE_PATCHED = 0x2B
+
+
+@dataclass
+class HidGateTarget:
+    """启发式定位到的「HID 已注册就不再处理 Remoting 通知」门控。"""
+
+    offset: int = 0  # 文件中 brfalse.s 操作码的偏移
+    field_token: int = 0  # 「是否已注册 HID」字段 token
+    pid_field_token: int = 0  # 紧随其后的 pid 字段 token（结构校验用）
+    patched: bool = False  # 当前是否已经是 br.s
+
+
+def locate_hid_gate(data: bytes) -> HidGateTarget | None:
+    """定位 ``CommonHidComponent.HandleCameraHidMessage`` 开头的注册门控（不依赖版本号）。
+
+    ILSpy 反编译 2.0.10.4229 / 2.1.0.4419 均为::
+
+        02 7B <bool 字段> 2C 01 2A 03 02 7B <pid 字段> 33
+        ldarg.0; ldfld <已注册>; brfalse.s +1; ret; ldarg.1; ldarg.0; ldfld <pid>; bne.un.s
+
+    ``HidDeviceCommunication.RegisterHidDevice`` 成功时该 bool 为真，方法**直接 return**，
+    Remoting 通知被静默丢弃（``Notify`` 仍返回 true）。把 ``brfalse.s`` (0x2C) 改成
+    ``br.s`` (0x2B) 即无条件跳过 ret，让通知也能进入拍照分发；等长 1 字节替换。
+    """
+    candidates: list[HidGateTarget] = []
+    start = 0
+    while True:
+        index = data.find(b"\x02\x7B", start)
+        if index < 0 or index + 18 > len(data):
+            break
+        start = index + 1
+        window = data[index:index + 18]
+        if window[6] not in (HID_GATE_ORIGINAL, HID_GATE_PATCHED):
+            continue
+        if window[7] != 0x01 or window[8] != 0x2A:  # brfalse.s +1; ret
+            continue
+        if window[9] != 0x03 or window[10] != 0x02 or window[11] != 0x7B:  # ldarg.1; ldarg.0; ldfld
+            continue
+        if window[16] != 0x33:  # bne.un.s（pid 比较）
+            continue
+        field_token = _u32(data, index + 2)
+        pid_field_token = _u32(data, index + 12)
+        if (field_token >> 24) != 0x04 or (pid_field_token >> 24) != 0x04:
+            continue
+        candidates.append(
+            HidGateTarget(
+                offset=index + 6,
+                field_token=field_token,
+                pid_field_token=pid_field_token,
+                patched=window[6] == HID_GATE_PATCHED,
+            )
+        )
+    if len(candidates) != 1:
+        return None
+    return candidates[0]
