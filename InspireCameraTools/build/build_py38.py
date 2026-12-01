@@ -21,12 +21,17 @@
 
 注意：``core/rules`` 与 ``app`` 下的页面模块是动态导入的，必须用
 ``--collect-submodules`` 收集，否则运行时会「补丁引擎未就绪 / 页面加载失败」。
+
+UCRT：Windows 7/8.1 不自带 Universal CRT。打包完成后脚本会把构建机
+``System32\\ucrtbase.dll`` 与 ``api-ms-win-crt-*.dll`` 复制进产物目录，
+否则旧版 Windows 启动会报 ``0xc000007b``（校验见 ``packaging/py38/verify_py38_build.py``）。
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -49,6 +54,9 @@ SPEC_DIR = BUILD_DIR
 
 TARGET_PYTHON = (3, 8)
 PINNED_PYINSTALLER = "5.13.2"
+#: 旧版 Windows 需要的 Universal CRT（构建机 System32 随包分发）
+UCRT_STUB_PREFIX = "api-ms-win-crt-"
+UCRT_MIN_STUBS = 10
 
 
 def python_report() -> tuple[bool, str]:
@@ -168,6 +176,7 @@ def build(console: bool = False) -> int:
     if not exe.is_file():
         print(f"[py38] 打包完成但未找到产物：{exe}")
         return 3
+    copy_ucrt(exe.parent)
     size_mb = exe.stat().st_size / (1024 * 1024)
     print()
     print("=" * 70)
@@ -175,6 +184,65 @@ def build(console: bool = False) -> int:
     print(f"分发方式：将 {exe.parent} 整个目录交给安装脚本/用户。")
     print("=" * 70)
     return 0
+
+
+def _ucrt_redist_dirs() -> list[Path]:
+    """候选 UCRT 本地部署目录（Windows SDK Redist 或 KB 解包副本）。"""
+    dirs: list[Path] = []
+    explicit = os.environ.get("UCRT_REDIST_DIR", "").strip()
+    if explicit:
+        dirs.append(Path(os.path.expandvars(explicit)))
+    for base in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+        if not base:
+            continue
+        kits = Path(base) / "Windows Kits" / "10" / "Redist"
+        dirs.append(kits / "ucrt" / "DLLs" / "x64")
+        try:
+            for child in sorted(kits.iterdir()):
+                dirs.append(child / "ucrt" / "DLLs" / "x64")
+        except OSError:
+            pass
+    return dirs
+
+
+def copy_ucrt(dist_dir: Path) -> int:
+    """把 UCRT（ucrtbase.dll + api-ms-win-crt-*.dll）复制进产物目录。
+
+    Windows 7/8.1 不自带 Universal CRT；PyInstaller 又会主动排除这些 DLL，
+    因此必须从 Windows SDK Redist（``Windows Kits\\10\\Redist\\ucrt\\DLLs\\x64``）
+    或 ``UCRT_REDIST_DIR`` 指向的解包目录复制，否则旧版 Windows 启动报 0xc000007b。
+    """
+    source_dir = next((path for path in _ucrt_redist_dirs() if (path / "ucrtbase.dll").is_file()), None)
+    if source_dir is None:
+        system32 = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32"
+        fallback = system32 / "ucrtbase.dll"
+        if fallback.is_file():
+            target = dist_dir / fallback.name
+            if not target.is_file():
+                shutil.copy2(fallback, target)
+            print("[py38] 警告：未找到 UCRT Redist，只有 System32\\ucrtbase.dll；")
+            print("        Windows 7/8.1 仍会缺 api-ms-win-crt-*.dll，请安装 Windows SDK 或设置 UCRT_REDIST_DIR")
+        else:
+            print("[py38] 警告：未找到可用的 UCRT 来源，旧版 Windows 可能无法启动")
+        return 0
+
+    sources = [source_dir / "ucrtbase.dll"]
+    sources.extend(sorted(source_dir.glob("api-ms-win-crt-*.dll")))
+    copied = 0
+    for source in sources:
+        target = dist_dir / source.name
+        if target.is_file():
+            continue
+        try:
+            shutil.copy2(source, target)
+            copied += 1
+        except OSError as exc:
+            print(f"[py38] 复制 UCRT 失败：{source} -> {target}（{exc}）")
+    stubs = len(list(dist_dir.glob("api-ms-win-crt-*.dll")))
+    print(f"[py38] UCRT 随包：{source_dir} -> ucrtbase.dll + {stubs} 个 api-ms-win-crt-*.dll（新增 {copied} 个）")
+    if stubs < UCRT_MIN_STUBS:
+        print("[py38] 警告：api-ms-win-crt-*.dll 少于 10 个，旧版 Windows 可能缺少 CRT 转发")
+    return copied
 
 
 def verify(exe: Path | None = None) -> int:

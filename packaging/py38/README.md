@@ -1,12 +1,12 @@
 # Windows x64 发布打包链（Python 3.8.10 x64）
 
-本目录记录「亿方展台管家（InspireCameraTools）1.0.0」官方 **Windows x64 安装包**的构建链：
+本目录记录「亿方展台管家（InspireCameraTools）1.1.0」官方 **Windows x64 安装包**的构建链：
 解释器、依赖钉版、打包脚本、验证方式与发布命令。
 
 - 解释器：**Python 3.8.10 (64-bit, MSC v.1928)**
 - 打包器：**PyInstaller 5.13.2**（固定版本，兼容 Python 3.8）
-- 安装器：**NSIS 3.10**（`build/installer.nsi`，per-machine + `RequestExecutionLevel admin`）
-- 产物：`release/InspireCameraTools-1.0.0-Setup.exe`（Windows x64）
+- 安装器：**NSIS 3.11**（`build/installer.nsi`，per-machine + `RequestExecutionLevel admin`）
+- 产物：`release/InspireCameraTools-1.1.0-Setup.exe`（Windows x64）
 
 ## 1. 安装 Python 3.8.10 x64
 
@@ -53,8 +53,15 @@ D:\tools\python38\python.exe build\build_py38.py
 python build\build_installer.py --source InspireCameraTools\build\py38_dist\InspireCameraTools
 ```
 
-产物：`release/InspireCameraTools-1.0.0-Setup.exe`（默认名；允许 `--out-name` 覆盖）。
+产物：`release/InspireCameraTools-1.1.0-Setup.exe`（默认名；允许 `--out-name` 覆盖）。
 安装目录、per-machine/UAC、快捷方式与卸载项由 `build/installer.nsi` 固定。
+
+`build_py38.py` 打包完成后会把 UCRT（`ucrtbase.dll` + `api-ms-win-crt-*.dll`）复制进产物目录：
+Windows 7/8.1 不自带 Universal CRT，PyInstaller 又会主动排除这些 DLL，少了它们启动会报 `0xc000007b`。
+来源优先级：环境变量 `UCRT_REDIST_DIR` → `%ProgramFiles(x86)%\Windows Kits\10\Redist\ucrt\DLLs\x64`
+→ 各版本 Windows SDK Redist 目录。没有 Windows SDK 的机器可先解包 Win7 的 UCRT 更新
+（KB3118401 / KB2999226），把 `ucrtbase.dll` 与 `api-ms-win-crt-*.dll` 放到一个目录，
+再 `set UCRT_REDIST_DIR=<该目录>` 后重新打包。
 
 ## 5. 静态校验（可选）
 
