@@ -2,7 +2,7 @@
 
 Windows 桌面端「希沃视频展台（EasiCamera）」辅助工具箱，基于 Python + ttkbootstrap，
 提供 **一键补丁、状态调试、历史版本下载、破坏自动更新、一键相机、设置与关于** 七个页面。
-当前版本 **v1.0.0**，许可证 **GPL-3.0**。
+当前版本 **v1.1.0**，许可证 **GPL-3.0**。
 
 > 完整的功能说明、7 个常见疑问的解答、界面截图、版本-功能矩阵与下载安装说明见仓库根 [README.md](../README.md)。
 > 本项目与希沃（CVTE）无关，仅供个人学习、兼容性研究与互操作使用；使用前请阅读文末免责声明。
@@ -53,7 +53,7 @@ python main.py --background        :: 后台模式（开机自启使用）
 | **状态调试** | HID 枚举、补光灯（25/50/70 三档）、触摸灯开/关/闪、MCU 版本、原始帧与按键日志、心跳应答 |
 | **历史版本下载** | 希沃软件包接口拉取 Windows 历史版本（50 条），搜索、双击下载、断点续传、打开目录 |
 | **破坏自动更新** | 检测更新器/专属计划任务/服务/缓存/防火墙/hosts → 执行防护或还原（需管理员时明确提示） |
-| **一键相机** | 展台补光灯键 → 拍照；机身拍照键模拟（IPC 优先，UIA 回退）、防抖、开机自启、诊断 |
+| **一键相机** | 展台补光灯键 → 拍照；双补丁机身拍照键模拟（IPC 优先，UIA 回退、新照片确认）、防抖、开机自启、诊断 |
 | **设置与关于** | 安装目录探测/手选、数据与日志目录、DPI/系统信息、亿方智云（更新与公告）、版本与免责声明 |
 
 ### 一键补丁：支持范围
@@ -71,14 +71,18 @@ python main.py --background        :: 后台模式（开机自启使用）
 
 1. 连接希沃展台并打开 EasiCamera（进入拍照界面）；
 2. 「一键相机」页 →「机身拍照键模拟（推荐）」→「启用/修复」：退出 EasiCamera 后给
-   `EasiCamera.Communication.dll` 打 1 字节补丁（解除 `RemotingNotifyCamera` 启动 25 秒后失效的通知门控），
-   打完重启 EasiCamera（自动备份，可「恢复原版通信模块」）；
+   `EasiCamera.Communication.dll` 与 `EasiCamera.Business.dll` 各打 1 字节等长补丁
+   （解除 `RemotingNotifyCamera` 启动 25 秒后失效的通知门控，以及 `HandleCameraHidMessage`
+   在 EasiCamera 已注册 HID 时直接 return 的门控），打完重启 EasiCamera
+   （自动备份，可「恢复原版通信模块」）；
 3. 打开「一键相机」开关（可同时开启开机自启）；
-4. 按展台机身**补光灯键**即触发拍照，日志显示「已模拟机身拍照键 Key5」。
+4. 按展台机身**补光灯键**即触发拍照；日志会显示「已模拟机身拍照键 Key5」并附上
+   `EasiCameraPhoto` 新照片路径，未确认到新照片时自动回退 UIA 点击「拍照」按钮。
 
 说明：触发走 EasiCamera 进程内 `.NET Remoting`（`RemotingNotifyCamera` → `HandleCameraHidMessage` →
 `ECCommands.CaptureImage`），与 Guardian 转发机身按键同一条路径，不依赖窗口焦点；同一按键 800ms 内只触发一次；
-补丁未启用/未重启/无展台时自动回退 Windows UI Automation 点击「拍照」按钮并在日志注明原因；
+`Notify` 无论是否处理都返回 true，所以是否拍到以 `<盘符>:\EasiCameraPhoto\<日期>\` 出现新照片为准；
+补丁未启用/补丁不完整/未重启/无展台/未确认到新照片时自动回退 Windows UI Automation 点击「拍照」按钮并在日志注明原因；
 HID 只读监听，不占设备。
 
 ### 状态调试 / HID 协议
@@ -146,7 +150,7 @@ python -m core.cli restore --main <Main副本> --backup <备份目录>
 - 补丁规则只对已登记版本有效，官方发新版本后需新增规则模块并重新定位偏移。
 - 「破坏自动更新」「一键相机」的部分操作需要管理员权限，普通权限下会提示。
 - 历史版本下载依赖官方公开接口，接口变更或网络受限时页面提示失败并可重试。
-- 一键相机回退的 UI 自动化在 EasiCamera 窗口状态变化时可能不稳定，建议启用「机身拍照键模拟」。
+- 一键相机的 IPC 通道需要 Communication.dll + Business.dll 两处补丁同时生效；回退的 UI 自动化在 EasiCamera 窗口状态变化时可能不稳定，建议启用「机身拍照键模拟」并以日志中的新照片路径为准。
 
 ---
 
