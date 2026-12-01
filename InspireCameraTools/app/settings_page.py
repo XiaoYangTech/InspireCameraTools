@@ -252,7 +252,6 @@ class SettingsPage(BasePage):
         items = [
             ("current", "当前版本"),
             ("latest", "云端最新版本"),
-            ("device", "匿名设备标识"),
         ]
         for index, (key, label_text) in enumerate(items):
             row, col = divmod(index, 2)
@@ -275,7 +274,7 @@ class SettingsPage(BasePage):
         self._check_update_button.pack(side="left")
         tk.Label(
             card.body,
-            text="匿名统计与公告弹窗均由亿方智云提供：仅上报随机设备标识与系统信息，不含账号与个人信息；网络异常时自动忽略，不影响使用。",
+            text="匿名统计与公告弹窗均由亿方智云提供：仅上报匿名统计信息与系统信息，不含账号与个人信息；网络异常时自动忽略，不影响使用。",
             bg=theme.WHITE,
             fg=theme.MUTED,
             font=theme.font(9),
@@ -287,12 +286,9 @@ class SettingsPage(BasePage):
 
     def _refresh_cloud_card(self) -> None:
         try:
-            status = cloud.cloud_status()
-            key = str(status.get("device_key") or "")
-            masked = key[:6] + "…" + key[-4:] if len(key) > 12 else (key or "—")
+            cloud.cloud_status()  # 保持云端状态探测（设备标识仍然在后台生成/上报，只是不在界面展示）
             values = {
                 "current": settings.APP_VERSION,
-                "device": masked,
             }
             for name, text in values.items():
                 self._cloud_values[name].configure(text=text)
@@ -397,8 +393,9 @@ class SettingsPage(BasePage):
             for key, text in values.items():
                 self._system_values[key].configure(text=text)
             status = sysinfo.detect_camera_status()
+            # 不在设置页展示设备 ID（VID/PID）；连接状态与机型仍然展示，功能不受影响。
             self._system_values["camera"].configure(
-                text=f"{status.model}（{status.vid_pid_text}）" if status.connected else "未连接",
+                text=status.model if status.connected else "未连接",
                 fg=theme.SUCCESS if status.connected else theme.MUTED,
             )
             try:
