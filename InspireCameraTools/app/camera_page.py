@@ -2,11 +2,13 @@
 
 触发通道（按优先级）：
 
-1. **模拟机身拍照键（推荐）**：给 EasiCamera 的 ``EasiCamera.Communication.dll`` 打 1 字节补丁，
-   解除 ``RemotingNotifyCamera`` 的 25 秒通知门控；随后通过 EasiCamera 进程内的 ``.NET Remoting``
-   通道发送 ``Key5``，与 Guardian 转发机身拍照键走**完全相同**的代码路径
+1. **模拟机身拍照键（推荐）**：给 EasiCamera 打两处等长 IL 补丁——
+   ``EasiCamera.Communication.dll`` 解除 ``RemotingNotifyCamera`` 的 25 秒通知门控，
+   ``EasiCamera.Business.dll`` 解除 ``HandleCameraHidMessage`` 开头「HID 已注册就直接 return」
+   的门控（EasiCamera 正常打开展台 HID 时该门控为真，Remoting 通知会被静默丢弃）；
+   随后通过 ``.NET Remoting`` 发送 ``Key5``，与 Guardian 转发机身拍照键走**完全相同**的代码路径
    （``HandleCameraHidMessage`` → ``ECCommands.CaptureImage``），不依赖窗口焦点/UIA 树；
-2. **UI 自动化（备用）**：未打补丁/未重启/无展台时回退为 UIA 点击「拍照」按钮。
+2. **UI 自动化（备用）**：未打补丁/未重启/未确认到新照片时回退为 UIA 点击「拍照」按钮。
 
 HID 只做只读监听（``BB CC 05`` / ``BB CC 02``），不写设备、不抢设备；
 无展台时允许开启，监听会等待设备接入。
@@ -405,7 +407,7 @@ class CameraPage(BasePage):
         worker.start()
 
     def _do_trigger(self, frame: hid.FrameInfo) -> None:
-        """后台线程：优先模拟机身拍照键（IPC Key5），不可用时回退 UI 自动化。"""
+        """后台线程：优先模拟机身拍照键（IPC Key5），未确认到照片时回退 UI 自动化。"""
         fallback_reason = ""
         result: capture_trigger.TriggerResult | None = None
         try:
@@ -415,11 +417,23 @@ class CameraPage(BasePage):
             result = None
         if result is None or not result.ok:
             fallback_reason = fallback_reason or (getattr(result, "message", "") or "机身键通道未启用")
+            before = remote_key.photo_snapshot()
             try:
                 result = capture_trigger.trigger_capture()
                 result.raw = dict(result.raw or {})
                 result.raw["fallback_reason"] = fallback_reason
                 result.raw["fallback_from"] = "remote-key"
+                if result.ok:
+                    photo = remote_key.wait_for_new_photo(before, 3.0)
+                    if photo:
+                        result.raw["photo"] = photo
+                    else:
+                        result.ok = False
+                        result.message = (
+                            "已点击 EasiCamera「拍照」按钮，但 3 秒内没有出现新照片："
+                            "请确认展台画面处于相机视图（批注/白板/画面增强时 EasiCamera 会拒绝拍照），"
+                            "并确认展台已出画面"
+                        )
             except capture_trigger.CaptureTriggerError as exc:
                 result = capture_trigger.TriggerResult(
                     ok=False, method="uia", message=f"拍照触发助手不可用：{exc}"
@@ -434,9 +448,11 @@ class CameraPage(BasePage):
                     self._status_values["count"].configure(text=str(self._trigger_count))
                     if result.method == "remote-key":
                         model = (result.element or {}).get("model") or "展台"
+                        photo = str((result.raw or {}).get("photo") or "")
+                        photo_text = f"，照片：{photo}" if photo else ""
                         self._log.log(
                             f"检测到机身灯光按键（{frame.description}）→ 已模拟机身拍照键 Key5"
-                            f"（{model}，第 {self._trigger_count} 次）",
+                            f"（{model}，第 {self._trigger_count} 次{photo_text}）",
                             "success",
                         )
                     else:
@@ -447,9 +463,11 @@ class CameraPage(BasePage):
                         )
                         reason = str((result.raw or {}).get("fallback_reason") or "")
                         reason_text = f"；机身键未用：{reason}" if reason else ""
+                        photo = str((result.raw or {}).get("photo") or "")
+                        photo_text = f"，照片：{photo}" if photo else ""
                         self._log.log(
                             f"检测到机身灯光按键（{frame.description}）→ 已点击 EasiCamera「{name}」"
-                            f"（UI 自动化回退{reason_text}，第 {self._trigger_count} 次）",
+                            f"（UI 自动化回退{reason_text}，第 {self._trigger_count} 次{photo_text}）",
                             "warning",
                         )
                     self.set_status(f"已触发拍照（第 {self._trigger_count} 次）", "success", 2500)
@@ -462,7 +480,7 @@ class CameraPage(BasePage):
         self._ui(_report)
 
     # ------------------------------------------------------------------
-    # 机身拍照键模拟（Communication.dll 门控补丁）
+    # 机身拍照键模拟（Communication.dll + Business.dll 双门控补丁）
     # ------------------------------------------------------------------
     def _refresh_remote_state(self) -> None:
         def _worker() -> None:
@@ -481,11 +499,14 @@ class CameraPage(BasePage):
             self._status_values["trigger"].configure(text=state.trigger_mode_text)
             self._remote_hint.configure(text=self._remote_hint_text(state))
             patched = state.state == "patched"
-            self._remote_restore_button.configure(state="normal" if patched else "disabled")
-            if state.state == "patched":
+            installed = state.state in ("patched", "partial")
+            self._remote_restore_button.configure(state="normal" if installed else "disabled")
+            if patched:
                 self._remote_patch_button.configure(state="disabled", text="机身拍照键模拟已启用")
             elif state.state == "original":
                 self._remote_patch_button.configure(state="normal", text="启用机身拍照键模拟")
+            elif state.state == "partial":
+                self._remote_patch_button.configure(state="normal", text="修复机身拍照键模拟（补丁不完整）")
             else:
                 self._remote_patch_button.configure(state="disabled", text="启用/修复机身拍照键模拟")
         except tk.TclError:
@@ -496,25 +517,37 @@ class CameraPage(BasePage):
         if state.state == "missing":
             return "未找到 EasiCamera 安装目录：请先在「设置与关于」页选择安装目录，或先安装/解包 EasiCamera。"
         if state.state == "unsupported":
-            return "启发式未在 Communication.dll 中找到可修补的结构（不是版本黑名单）；一键相机继续使用 UI 自动化。"
-        if state.state == "original":
-            offset = f"（自动识别补丁点 {hex(state.offset)}）" if state.offset else ""
+            return "启发式未找到可修补的结构（不是版本黑名单）：Communication.dll 的 25 秒门控或 Business.dll 的 HID 已注册门控缺失；一键相机继续使用 UI 自动化。"
+        if state.state == "partial":
             return (
-                f"未启用{offset}：当前使用 UI 自动化点击「拍照」按钮，可能因窗口状态变化而失败。"
-                "启用后通过 EasiCamera 内部通道模拟机身拍照键，可靠性更高（需重启 EasiCamera）。"
+                "补丁不完整（Communication 与 Business 需要同时启用）：请点「修复机身拍照键模拟」重新写入，"
+                "完成后重启 EasiCamera；修复前回退 UI 自动化。"
+            )
+        if state.state == "original":
+            points = state.patch_points_text if state.offset or state.business_offset else "自动识别"
+            return (
+                f"未启用（补丁点：{points}）：当前使用 UI 自动化点击「拍照」按钮，可能因窗口状态变化而失败。"
+                "启用后会同时解除 Communication.dll 的 25 秒通知门控与 Business.dll 的「HID 已注册就不再处理通知」门控，"
+                "通过 EasiCamera 内部通道模拟机身拍照键（需重启 EasiCamera）。"
             )
         if state.pending_restart:
             return "补丁已写入。请完全退出并重新打开 EasiCamera（含后台进程）后生效；重启前仍回退 UI 自动化。"
         if state.running:
-            return "已启用：将直接通过 EasiCamera 内部通道模拟机身拍照键（Key5），不依赖窗口焦点/界面状态。"
+            return (
+                "已启用：发送 Key5 后会确认真实出现新照片；不依赖窗口焦点。若未拍到，请确认展台处于相机视图"
+                "（批注/白板/画面增强时 EasiCamera 会拒绝拍照）。"
+            )
         return "已启用；打开 EasiCamera 并连接展台后即可使用。"
 
     def _on_remote_patch_click(self) -> None:
         if not common.ask_yes_no(
             self,
             "启用机身拍照键模拟",
-            "将修改 EasiCamera 的 EasiCamera.Communication.dll（1 字节补丁，自动备份原文件，可一键恢复）。\n\n"
-            "作用：解除 EasiCamera 内部 25 秒通知门控，让一键相机能模拟机身拍照键（Key5）触发拍照。\n"
+            "将修改 EasiCamera 的两个文件（各 1 字节等长 IL 补丁，自动备份原文件，可一键恢复）：\n"
+            "· EasiCamera.Communication.dll — 解除 25 秒通知门控；\n"
+            "· EasiCamera.Business.dll — 解除「EasiCamera 已注册 HID 就丢弃 Remoting 通知」门控"
+            "（这是此前“能识别灯键但拍不了照”的根因）。\n\n"
+            "作用：让一键相机能通过 EasiCamera 内部通道模拟机身拍照键（Key5），并在拍照后确认新照片落盘。\n"
             "注意：请先完全退出 EasiCamera；应用补丁后必须重启 EasiCamera 才生效。\n\n继续？",
         ):
             return
@@ -555,8 +588,8 @@ class CameraPage(BasePage):
     def _on_remote_restore_click(self) -> None:
         if not common.ask_yes_no(
             self,
-            "恢复原版通信模块",
-            "将把 EasiCamera.Communication.dll 恢复为原版（同样自动备份当前文件）。\n"
+            "恢复原版通信与业务模块",
+            "将把 EasiCamera.Communication.dll 与 EasiCamera.Business.dll 恢复为原版（同样自动备份当前文件）。\n"
             "恢复后一键相机回到 UI 自动化触发，需要重启 EasiCamera 生效。\n\n继续？",
         ):
             return
@@ -565,10 +598,10 @@ class CameraPage(BasePage):
         except tk.TclError:
             pass
         if not common.require_admin(
-            self, "恢复 Communication.dll 需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
+            self, "恢复 Communication.dll / Business.dll 需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
         ):
             return
-        self._log.log("正在恢复原版 Communication.dll…", "info")
+        self._log.log("正在恢复原版 Communication.dll 与 Business.dll…", "info")
 
         def _worker() -> None:
             result = remote_key.restore_patch()

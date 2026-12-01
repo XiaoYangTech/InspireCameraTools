@@ -35,6 +35,13 @@ namespace InspireCameraTools
     {
         private const string RemotingPort = "e3950283-80cf-4a97-a569-e6110b6e9b82";
         private const string RemotingObject = "RemotingNotifyCamera";
+        private const int SW_RESTORE = 9;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
         private static int Main(string[] args)
         {
@@ -198,6 +205,9 @@ namespace InspireCameraTools
                 Console.WriteLine("{\"ok\":false,\"mode\":\"capture\",\"error\":\"EasiCamera window not found\"}");
                 return 2;
             }
+            // 最小化到托盘/任务栏时 EasiCamera 的 CommandHelper.CanCaptureImage() 返回 false，
+            // 先恢复窗口，避免"点了没反应"。
+            EnsureWindowVisible();
 
             var candidates = new List<Candidate>();
             var procs = Process.GetProcessesByName("EasiCamera");
@@ -367,6 +377,23 @@ namespace InspireCameraTools
                 error = (error == null ? "" : error + "; ") + "mouse: " + ex.Message;
             }
             return false;
+        }
+
+        private static void EnsureWindowVisible()
+        {
+            foreach (Process p in Process.GetProcessesByName("EasiCamera"))
+            {
+                try
+                {
+                    IntPtr hwnd = p.MainWindowHandle;
+                    if (hwnd != IntPtr.Zero && IsIconic(hwnd))
+                    {
+                        ShowWindow(hwnd, SW_RESTORE);
+                    }
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
         }
 
         private static bool WaitForWindow(int waitMs)
