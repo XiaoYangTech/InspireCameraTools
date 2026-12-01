@@ -45,8 +45,8 @@
 | 项目 | 值 |
 | --- | --- |
 | 安装包 | `InspireCameraTools-1.1.0-Setup.exe` |
-| 大小 | 10.1 MB（10,586,590 字节） |
-| SHA-256 | `46c729fe1c2367c651a3cf6bfc0783f3c4254556eedb32d834a8708ada54f65c` |
+| 大小 | 10.3 MB（10,803,674 字节） |
+| SHA-256 | `af9f2816c4193b594ab2d74744e12bf64c675a69be6c1593107327fdb68a2f13` |
 | 默认安装目录 | `C:\Program Files\InspireWorks\InspireCameraTools` |
 | 卸载 | 「应用和功能」标准卸载项；不删除 `%APPDATA%\InspireCameraTools` 配置与日志 |
 
