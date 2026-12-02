@@ -338,3 +338,47 @@ def locate_hid_gate(data: bytes) -> HidGateTarget | None:
     if len(candidates) != 1:
         return None
     return candidates[0]
+
+
+# ---------------------------------------------------------------------------
+# 目标 2 辅助：从 Business.dll 的构造函数常量里读出 EasiCamera 支持的 HID PID 列表
+# ---------------------------------------------------------------------------
+def find_hid_component_pids(data: bytes) -> list[int]:
+    """扫描 ``new CommonHidComponent(8183, <pid>)`` 的 IL 常量，返回 PID 列表。
+
+    ``CameraService.CreateCameraController`` 里每个希沃机型都会 ``ldc.i4 8183`` +
+    ``ldc.i4 <pid>`` + ``newobj CommonHidComponent``。广播 Key5 时用这份列表可以覆盖
+    EasiCamera 实际支持的 PID，不依赖 hid.MODELS 是否登记了该机型。
+    """
+    vid_bytes = struct.pack("<I", 8183)  # 0x1FF7
+    pids: set[int] = set()
+    needle = b"\x20" + vid_bytes
+    start = 0
+    while True:
+        index = data.find(needle, start)
+        if index < 0:
+            break
+        start = index + 1
+        pos = index + 5
+        if pos >= len(data):
+            break
+        opcode = data[pos]
+        try:
+            if opcode == 0x20:
+                value = _u32(data, pos + 1)
+                pos += 5
+            elif opcode == 0x1F:
+                value = struct.unpack_from("<b", data, pos + 1)[0]
+                pos += 2
+            elif 0x16 <= opcode <= 0x1E:
+                value = opcode - 0x16
+                pos += 1
+            else:
+                continue
+        except struct.error:
+            continue
+        if data[pos:pos + 1] != b"\x73":  # newobj
+            continue
+        if 0 < value <= 0xFFFF:
+            pids.add(int(value))
+    return sorted(pids)

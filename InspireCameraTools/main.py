@@ -38,6 +38,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--auto-close", type=float, default=0.0, metavar="秒", help="指定秒数后自动关闭窗口")
     parser.add_argument("--background", action="store_true", help="后台模式：启动后最小化（用于开机自启）")
     parser.add_argument("--self-check", action="store_true", help="运行环境自检（资源/主题/补丁规则/HID）并退出")
+    parser.add_argument(
+        "--camera-doctor",
+        action="store_true",
+        help="一键相机链路诊断（补丁/进程/HID/Key5/UIA），报告写入日志目录并退出",
+    )
     parser.add_argument("--version", action="store_true", help="显示版本号并退出")
     parser.add_argument(
         "--page",
@@ -316,6 +321,27 @@ def main(argv: list[str] | None = None) -> int:
         except Exception:  # noqa: BLE001
             pass
         return 1
+
+    if args.camera_doctor:
+        setup_logging(smoke_test=True)
+        from core import camera_doctor
+
+        try:
+            _data, text, report_path = camera_doctor.run()
+        except Exception as exc:  # noqa: BLE001
+            _print(f"拍照诊断失败：{exc.__class__.__name__}: {exc}")
+            return 1
+        _print(text)
+        _print(f"\n报告文件：{report_path}")
+        logging.getLogger("main").info("camera doctor report: %s", report_path)
+        if getattr(sys, "frozen", False):
+            try:
+                ctypes.windll.user32.MessageBoxW(
+                    0, f"拍照诊断完成。\n\n报告文件：\n{report_path}", "亿方展台管家 · 拍照诊断", 0x40
+                )
+            except Exception:  # noqa: BLE001
+                pass
+        return 0
 
     # 高 DPI 必须在创建 Tk 之前
     dpi_mode = enable_dpi_awareness()
