@@ -77,3 +77,51 @@ python -c "from core import cloud; print(cloud.get_popup(), cloud.get_app_info()
 - 设置页云服务卡片：**删除 API 地址文本显示**、**删除匿名上报开关**（匿名上报固定启用，仅设备随机标识/系统信息）；
 - 匿名设备标识改为 **`ict_` 前缀**（旧 `le_` 标识自动迁移重新生成）；
 - 修复所有滚动页面「必须先手动拖一次滚动条，鼠标滚轮才生效」的问题：`app/common.py::ScrollFrame` 改为递归给内容区控件绑定滚轮（原 `<Enter>` 全局绑定在指针位于子控件上时不触发）。
+
+---
+
+## 七、v1.1.0 发布与 CI 接入（2026-12-02）
+
+### 7.1 为什么智云没有 v1.1.0
+
+- 智云**不会**从 GitHub / CNB Release 自动同步版本记录：必须由后台「版本管理」或
+  `ci_publish` 写入；`app_info` 读的是智云自己的数据库。
+- 本仓库此前没有接入 `ci_publish`：`.github/workflows/release.yml` 只上传 GitHub Release，
+  没有 AnyThingDraw 那样的 `publish-cloud` 步骤；GitHub 仓库 Secrets 为空（无 `YF_RELEASE_TOKEN`）。
+- 实测（2026-12-02）：`GET https://api.yfyw.top/apps/ict/api.php?route=app_info` 返回
+  `{"latest_version":"","latest_release_date":null,"latest_changelog":null}`——连 v1.0.0 都没有版本记录，
+  所以客户端「检查更新」永远显示已是最新。
+
+### 7.2 已接入的流水线
+
+- 新增 `.github/workflows/cloud-publish.yml`：可 `workflow_call`（release.yml 构建完成后自动调用），
+  也可 `workflow_dispatch` 手动补发某个 tag。
+- 流程：`gh release download` 取安装包 → 计算 size/SHA-256 → 用 Release 正文作 changelog →
+  `POST https://api.yfyw.top/api.php?route=ci_publish`，Header `X-Release-Token: ${{ secrets.YF_RELEASE_TOKEN }}`，
+  `slug=ict`、`version=<tag>`、`page_url=GitHub Release`、`assets=[win32/x64]`。
+- 未配置 `YF_RELEASE_TOKEN` 时该 job 给 warning 并跳过，不影响 Release 本身。
+- **仓库需要配置 Secret：`YF_RELEASE_TOKEN`**（智云后台「设置 → CI/CD 发布」生成；可与
+  AnyThingDraw 使用同一个账号级令牌）。
+
+### 7.3 v1.1.0 的发布载荷（手动补发时可直接用）
+
+```bash
+curl -sS -X POST "https://api.yfyw.top/api.php?route=ci_publish" \
+  -H "Content-Type: application/json" \
+  -H "X-Release-Token: <YF_RELEASE_TOKEN>" \
+  -d '{
+    "slug": "ict",
+    "version": "v1.1.0",
+    "release_date": "2026-12-02",
+    "changelog": "<RELEASE_NOTES.md 正文>",
+    "page_url": "https://github.com/XiaoYangTech/InspireCameraTools/releases/tag/v1.1.0",
+    "assets": [{
+      "os": "win32", "arch": "x64", "os_label": "Windows（64 位）",
+      "url": "https://cnb.cool/InspireWorks/InspireCameraTools/-/releases/download/v1.1.0/InspireCameraTools-1.1.0-Setup.exe",
+      "size_bytes": 10803674,
+      "sha256": "af9f2816c4193b594ab2d74744e12bf64c675a69be6c1593107327fdb68a2f13"
+    }]
+  }'
+```
+
+成功返回 HTTP 201；之后 `app_info` 的 `latest_version` 变为 `v1.1.0`，客户端即可提示更新。
