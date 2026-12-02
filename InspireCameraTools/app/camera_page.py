@@ -31,7 +31,7 @@ from .base_page import BasePage
 log = logging.getLogger(__name__)
 
 #: 触发一键相机的 HID 帧类型
-TRIGGER_KINDS = ("led", "led_key")
+TRIGGER_KINDS = ("led", "led_key", "key")
 
 INSTRUCTIONS = (
     "使用说明：\n"
@@ -55,7 +55,7 @@ class CameraPage(BasePage):
         self._last_trigger = 0.0
         self._trigger_count = 0
         self._triggering = False
-        self._debounce_ms = int(settings.get("camera_debounce_ms") or 800)
+        self._debounce_ms = min(300, max(100, int(settings.get("camera_debounce_ms") or 250)))
         self._remote_state: remote_key.RemoteKeyState | None = None
         super().__init__(master, app)
 
@@ -383,8 +383,23 @@ class CameraPage(BasePage):
         self._ui(_update)
 
     def _on_frame(self, frame: hid.FrameInfo) -> None:
+        if frame.kind in ("led", "led_key", "key"):
+            log.info(
+                "HID 帧：kind=%s cmd=%s led=%s level=%s key=%s desc=%s source=%s raw=%s",
+                frame.kind, frame.cmd, frame.led_on, frame.led_level, frame.key_index,
+                frame.description, frame.source, frame.hex_raw,
+            )
         if frame.kind not in TRIGGER_KINDS:
             return
+        # 机身按键帧只认“拍照”键（1）；旋转/缩放等不触发
+        if frame.kind == "key" and frame.key_index != 1:
+            return
+        # 一次按键可能同时上报 led_key 与 led 状态帧：同状态只处理一次
+        if frame.kind == "led" and frame.led_on is not None:
+            if getattr(self, "_last_led_on", None) == frame.led_on:
+                log.info("跳过重复灯状态帧：led=%s", frame.led_on)
+                return
+            self._last_led_on = frame.led_on
         self._ui(lambda: self._handle_trigger_frame(frame))
 
     def _handle_trigger_frame(self, frame: hid.FrameInfo) -> None:
@@ -412,7 +427,7 @@ class CameraPage(BasePage):
         log.info("灯键触发：%s", frame.description)
         result: capture_trigger.TriggerResult
         try:
-            result = remote_key.trigger_capture(confirm_timeout=2.0)
+            result = remote_key.trigger_capture(confirm_timeout=0.8)
             log.info(
                 "拍照结果：ok=%s method=%s message=%s 用时 %.2fs",
                 result.ok, result.method, result.message, time.monotonic() - started,

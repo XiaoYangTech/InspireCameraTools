@@ -14,7 +14,7 @@ from typing import Any
 
 APP_NAME = "InspireCameraTools"
 APP_NAME_CN = "亿方展台管家"
-APP_VERSION = "1.1.3"
+APP_VERSION = "1.0.1"
 ORG_NAME = "InspireCameraTools"
 
 #: 默认配置。新增配置项只需在这里加默认值，旧配置文件自动兼容。
@@ -28,7 +28,7 @@ DEFAULTS: dict[str, Any] = {
     # 一键相机目标按键
     "camera_target_key": "F12",
     # 一键相机防抖（毫秒）
-    "camera_debounce_ms": 800,
+    "camera_debounce_ms": 250,
     # 通用拍照桥注入前的 Communication.dll 备份目录（remote_key 维护）
     "remote_key_bridge_backup": "",
     # 是否注册开机自启
