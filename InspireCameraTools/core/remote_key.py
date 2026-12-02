@@ -558,15 +558,21 @@ def restore_patch(main_dir: str | None = None) -> dict:
 # ---------------------------------------------------------------------------
 # 拍照落盘确认（EasiCamera 写入 <盘符>:\EasiCameraPhoto\<日期>\）
 # ---------------------------------------------------------------------------
-def _photo_watch_dirs() -> list[str]:
-    """返回所有可能的拍照目录（各固定盘 EasiCameraPhoto 及其日期子目录）。"""
+def _photo_watch_dirs(fast: bool = False) -> list[str]:
+    """返回拍照目录；fast=True 只看根目录和今天，避免扫描历史日期目录。"""
     dirs: list[str] = []
+    today = time.strftime("%Y-%m-%d")
     for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
         root = "%s:\\%s" % (letter, PHOTO_ROOT_NAME)
         try:
             if not os.path.isdir(root):
                 continue
             dirs.append(root)
+            if fast:
+                today_dir = os.path.join(root, today)
+                if os.path.isdir(today_dir):
+                    dirs.append(today_dir)
+                continue
             with os.scandir(root) as entries:
                 for entry in entries:
                     try:
@@ -579,10 +585,10 @@ def _photo_watch_dirs() -> list[str]:
     return dirs
 
 
-def photo_snapshot(dirs: list | None = None) -> set:
+def photo_snapshot(dirs: list | None = None, fast: bool = False) -> set:
     """拍照目录里现有图片的快照（路径 + 大小 + mtime），用于判断是否出现新照片。"""
     snapshot = set()
-    for directory in (dirs if dirs is not None else _photo_watch_dirs()):
+    for directory in (dirs if dirs is not None else _photo_watch_dirs(fast=fast)):
         try:
             with os.scandir(directory) as entries:
                 for entry in entries:
@@ -600,16 +606,16 @@ def photo_snapshot(dirs: list | None = None) -> set:
     return snapshot
 
 
-def wait_for_new_photo(before: set, timeout: float = 3.0, dirs: list | None = None) -> str | None:
+def wait_for_new_photo(before: set, timeout: float = 1.2, dirs: list | None = None, fast: bool = True) -> str | None:
     """等待拍照目录出现新图片，返回新文件路径；超时返回 None。"""
     deadline = time.monotonic() + max(0.0, timeout)
     while True:
-        for path, size, _mtime in photo_snapshot(dirs) - set(before or ()):
+        for path, size, _mtime in photo_snapshot(dirs, fast=fast) - set(before or ()):
             if size > 0:
                 return str(path)
         if time.monotonic() >= deadline:
             return None
-        time.sleep(0.1)
+        time.sleep(0.05)
 
 
 # ---------------------------------------------------------------------------
@@ -671,7 +677,7 @@ def _candidate_pairs(devices: list[hid.HidDeviceInfo], business_path: str = "") 
     return pairs
 
 
-def trigger_capture(timeout: float | None = None, confirm_timeout: float = 1.5, confirm: bool = True) -> capture_trigger.TriggerResult:
+def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.8, confirm: bool = True) -> capture_trigger.TriggerResult:
     """通过 EasiCamera 内部通道模拟机身拍照键（Key5），并确认照片真的落盘。"""
     state = detect()
     log.info(
@@ -707,7 +713,7 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 1.5, 
             )
         pairs = _candidate_pairs(devices, state.business_file_path)
 
-    before = photo_snapshot() if confirm else set()
+    before = photo_snapshot(fast=True) if confirm else set()
     last_error = ""
     accepted = 0
     attempts: list[dict] = []
@@ -731,7 +737,12 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 1.5, 
             raw={"attempts": attempts},
         )
 
-    photo = wait_for_new_photo(before, confirm_timeout) if confirm else None
+    photo = wait_for_new_photo(before, confirm_timeout, fast=True) if confirm else None
+    if confirm and not photo and state.bridge:
+        # 首次按灯键时 EasiCamera 可能还在初始化，再补发一次（仍只拍一张）
+        log.info("首次未确认到照片，补发一次通用拍照桥 Key5")
+        capture_trigger.remoting_notify(3921, 8183, "Key5", timeout=timeout or capture_trigger.DEFAULT_TIMEOUT)
+        photo = wait_for_new_photo(before, 0.5, fast=True)
     log.info("Key5 落盘确认：%s（等待 %.1fs）", photo or "未发现新照片", confirm_timeout)
     if confirm and not photo:
         return capture_trigger.TriggerResult(

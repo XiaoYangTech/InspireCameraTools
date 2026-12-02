@@ -261,7 +261,7 @@ class PhotoConfirmTests(unittest.TestCase):
             calls.append((pid, vid, message))
             return {"ok": True}
 
-        def fake_wait(before, timeout=3.0, dirs=None):
+        def fake_wait(before, timeout=3.0, dirs=None, fast=True):
             return r"D:\EasiCameraPhoto\2026-01-01\x.jpg"
 
         with mock.patch.object(remote_key, "detect", return_value=state), mock.patch.object(

@@ -159,6 +159,17 @@ def build(console: bool = False) -> int:
         # Pillow 在 Tk 场景下的隐藏依赖
         "--hidden-import",
         "PIL._tkinter_finder",
+        # 不用的可选依赖：urllib3.contrib.pyopenssl 会因环境里装了 cryptography 而被收集
+        "--exclude-module",
+        "cryptography",
+        "--exclude-module",
+        "paramiko",
+        "--exclude-module",
+        "bcrypt",
+        "--exclude-module",
+        "OpenSSL",
+        "--exclude-module",
+        "zstandard",
     ]
     args.append("--console" if console else "--windowed")
     args.append("--uac-admin")  # 整个程序请求管理员权限（写 Program Files/EasiCamera 需要）
@@ -177,6 +188,7 @@ def build(console: bool = False) -> int:
         print(f"[py38] 打包完成但未找到产物：{exe}")
         return 3
     copy_ucrt(exe.parent)
+    prune_tcl_data(exe.parent)
     size_mb = exe.stat().st_size / (1024 * 1024)
     print()
     print("=" * 70)
@@ -184,6 +196,27 @@ def build(console: bool = False) -> int:
     print(f"分发方式：将 {exe.parent} 整个目录交给安装脚本/用户。")
     print("=" * 70)
     return 0
+
+
+def prune_tcl_data(dist_dir: Path) -> None:
+    """删除 Tcl/Tk 自带的国家/语言/时区数据（本项目不使用）。"""
+    removed = 0
+    for relative in ("tcl/tzdata", "tcl/msgs", "tk/msgs"):
+        target = dist_dir / relative
+        if target.is_dir():
+            shutil.rmtree(target, ignore_errors=True)
+            removed += 1
+    encoding = dist_dir / "tcl" / "encoding"
+    keep = {"ascii.enc", "cp1252.enc", "cp936.enc", "gb2312.enc", "gb2312-raw.enc",
+            "iso8859-1.enc", "symbol.enc"}
+    if encoding.is_dir():
+        for item in encoding.glob("*.enc"):
+            if item.name not in keep:
+                try:
+                    item.unlink()
+                except OSError:
+                    pass
+    print(f"[py38] 精简 Tcl/Tk 语言/时区数据：移除 {removed} 个目录，encoding 仅保留 {len(keep)} 个")
 
 
 def _ucrt_redist_dirs() -> list[Path]:
