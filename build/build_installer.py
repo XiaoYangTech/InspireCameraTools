@@ -24,7 +24,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BUILD_DIR = os.path.join(ROOT, "build")
 RELEASE_DIR = os.path.join(ROOT, "release")
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 
 
 def find_makensis() -> str | None:

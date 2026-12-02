@@ -11,7 +11,7 @@ Unicode true
 !include "LogicLib.nsh"
 
 !ifndef APP_VERSION
-  !define APP_VERSION "1.1.1"
+  !define APP_VERSION "1.1.2"
 !endif
 !ifndef SOURCE_DIR
   !define SOURCE_DIR "..\InspireCameraTools\dist\InspireCameraTools"
