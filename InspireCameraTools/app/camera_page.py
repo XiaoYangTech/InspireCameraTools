@@ -23,7 +23,7 @@ import tkinter as tk
 
 import ttkbootstrap as tb
 
-from core import capture_trigger, hid, remote_key, settings, startup
+from core import camera_doctor, capture_trigger, hid, remote_key, settings, startup
 
 from . import common, theme
 from .base_page import BasePage
@@ -145,6 +145,14 @@ class CameraPage(BasePage):
             cursor="hand2",
         )
         self._probe_button.pack(side="left", padx=(theme.px(18), 0))
+        self._doctor_button = tb.Button(
+            options,
+            text="拍照诊断",
+            bootstyle="outline-secondary",
+            command=self._on_doctor_click,
+            cursor="hand2",
+        )
+        self._doctor_button.pack(side="left", padx=(theme.px(8), 0))
         self._autostart_hint = tk.Label(
             card.body,
             text="",
@@ -408,29 +416,41 @@ class CameraPage(BasePage):
 
     def _do_trigger(self, frame: hid.FrameInfo) -> None:
         """后台线程：优先模拟机身拍照键（IPC Key5），未确认到照片时回退 UI 自动化。"""
+        started = time.monotonic()
+        log.info("灯键触发：%s", frame.description)
         fallback_reason = ""
         result: capture_trigger.TriggerResult | None = None
         try:
-            result = remote_key.trigger_capture()
+            result = remote_key.trigger_capture(confirm_timeout=1.2)
+            log.info(
+                "Key5 结果：ok=%s method=%s message=%s 用时 %.2fs",
+                result.ok, result.method, result.message, time.monotonic() - started,
+            )
         except Exception as exc:  # noqa: BLE001
             fallback_reason = f"机身键通道异常：{exc.__class__.__name__}: {exc}"
             result = None
         if result is None or not result.ok:
             fallback_reason = fallback_reason or (getattr(result, "message", "") or "机身键通道未启用")
+            log.info("回退 UIA：%s", fallback_reason)
             before = remote_key.photo_snapshot()
+            uia_started = time.monotonic()
             try:
                 result = capture_trigger.trigger_capture()
+                log.info(
+                    "UIA 结果：ok=%s method=%s 用时 %.2fs message=%s",
+                    result.ok, result.method, time.monotonic() - uia_started, result.message,
+                )
                 result.raw = dict(result.raw or {})
                 result.raw["fallback_reason"] = fallback_reason
                 result.raw["fallback_from"] = "remote-key"
                 if result.ok:
-                    photo = remote_key.wait_for_new_photo(before, 3.0)
+                    photo = remote_key.wait_for_new_photo(before, 1.5)
                     if photo:
                         result.raw["photo"] = photo
                     else:
                         result.ok = False
                         result.message = (
-                            "已点击 EasiCamera「拍照」按钮，但 3 秒内没有出现新照片："
+                            "已点击 EasiCamera「拍照」按钮，但 1.5 秒内没有出现新照片："
                             "请确认展台画面处于相机视图（批注/白板/画面增强时 EasiCamera 会拒绝拍照），"
                             "并确认展台已出画面"
                         )
@@ -476,6 +496,7 @@ class CameraPage(BasePage):
                 self.set_status(f"拍照触发失败：{result.message}", "error", 4000)
             finally:
                 self._triggering = False
+                log.info("本次触发总耗时 %.2fs，结果=%s", time.monotonic() - started, "成功" if getattr(result, "ok", False) else "失败")
 
         self._ui(_report)
 
@@ -660,6 +681,57 @@ class CameraPage(BasePage):
             self._ui(_report)
 
         threading.Thread(target=_worker, name="capture-probe", daemon=True).start()
+
+    def _on_doctor_click(self) -> None:
+        """拍照链路诊断：采集补丁/进程/HID/Key5/UIA 状态并保存报告。"""
+        if not common.ask_yes_no(
+            self,
+            "拍照诊断",
+            "诊断会真实发送一次「模拟机身拍照键」并检查是否落盘（可能拍下一张照片），"
+            "同时探测 UIA 按钮。\n\n结果会写入日志目录的 camera-doctor-*.txt。\n\n继续？",
+        ):
+            return
+        try:
+            self._doctor_button.configure(state="disabled")
+        except tk.TclError:
+            pass
+        self._log.log("正在诊断拍照链路（约 2-10 秒）…", "info")
+
+        def _worker() -> None:
+            try:
+                _data, text, path = camera_doctor.run()
+            except Exception as exc:  # noqa: BLE001
+                message = f"{exc.__class__.__name__}: {exc}"
+                self._ui(lambda: self._report_doctor_error(message))
+                return
+            self._ui(lambda: self._report_doctor(text, path))
+
+        threading.Thread(target=_worker, name="camera-doctor", daemon=True).start()
+
+    def _report_doctor(self, text: str, path) -> None:
+        try:
+            for line in text.splitlines()[:40]:
+                self._log.log(line, "info")
+            self._log.log(f"完整报告：{path}", "success")
+            log.info("camera doctor report: %s", path)
+            self.set_status("诊断完成（报告已保存）", "success", 5000)
+            common.show_info(self, "拍照诊断", f"{text[-1800:]}\n\n报告文件：{path}")
+        finally:
+            try:
+                self._doctor_button.configure(state="normal")
+            except tk.TclError:
+                pass
+
+    def _report_doctor_error(self, message: str) -> None:
+        try:
+            self._log.log(f"诊断失败：{message}", "error")
+            log.warning("camera doctor failed: %s", message)
+            common.show_warning(self, "拍照诊断", message)
+        finally:
+            try:
+                self._doctor_button.configure(state="normal")
+            except tk.TclError:
+                pass
 
     def _ui(self, func) -> None:
         common.post_ui(self, func)

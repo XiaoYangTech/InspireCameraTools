@@ -610,12 +610,12 @@ def _camera_devices() -> list[hid.HidDeviceInfo]:
     return unique
 
 
-def _candidate_pairs(devices: list[hid.HidDeviceInfo]) -> list[tuple[int, int, str]]:
+def _candidate_pairs(devices: list[hid.HidDeviceInfo], business_path: str = "") -> list[tuple[int, int, str]]:
     """返回待尝试的 (pid, vid, 机型/来源) 列表。
 
-    EasiCamera 的 ``CommonHidComponent`` 按 USB VID/PID 构造（8183 + 各机型 PID），
-    正常情况下 HID 枚举到的就是同一对值；这里额外补上同 VID 的已知机型 PID，
-    避免枚举漏掉某个 HID 接口时永远对不上（发错 PID 的通知会被 EasiCamera 忽略，无副作用）。
+    EasiCamera 的 ``CommonHidComponent`` 按 USB VID/PID 构造（8183 + 各机型 PID）。
+    来源按可信度合并：HID 枚举 → 已安装 Business.dll 里的构造函数常量（覆盖 EasiCamera
+    真正支持的机型 PID）→ 内置机型表。发错 PID 的通知会被 EasiCamera 忽略，无副作用。
     """
     pairs: list[tuple[int, int, str]] = []
     seen: set[tuple[int, int]] = set()
@@ -627,6 +627,18 @@ def _candidate_pairs(devices: list[hid.HidDeviceInfo]) -> list[tuple[int, int, s
         seen.add(key)
         pairs.append((int(dev.pid), int(dev.vid), dev.model))
         vids.add(int(dev.vid))
+    if business_path:
+        try:
+            pids = dotnet_meta.find_hid_component_pids(_read_bytes(business_path))
+        except OSError:
+            pids = []
+        for pid in pids:
+            key = (int(pid), 0x1FF7)
+            if key in seen:
+                continue
+            seen.add(key)
+            pairs.append((int(pid), 0x1FF7, "EasiCamera 常量"))
+            vids.add(0x1FF7)
     for info in hid.MODELS:
         if info.vid not in vids:
             continue
@@ -638,9 +650,13 @@ def _candidate_pairs(devices: list[hid.HidDeviceInfo]) -> list[tuple[int, int, s
     return pairs
 
 
-def trigger_capture(timeout: float | None = None, confirm_timeout: float = 3.0, confirm: bool = True) -> capture_trigger.TriggerResult:
+def trigger_capture(timeout: float | None = None, confirm_timeout: float = 1.5, confirm: bool = True) -> capture_trigger.TriggerResult:
     """通过 EasiCamera 内部通道模拟机身拍照键（Key5），并确认照片真的落盘。"""
     state = detect()
+    log.info(
+        "Key5 触发：state=%s ready=%s running=%s pending=%s 补丁点=%s",
+        state.state, state.ready, state.running, state.pending_restart, state.patch_points_text,
+    )
     if state.state == "missing":
         return capture_trigger.TriggerResult(ok=False, method="remote-key", message=state.message)
     if state.state == "patched" and not state.ready:
@@ -669,7 +685,10 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 3.0, 
     last_error = ""
     accepted = 0
     attempts: list[dict] = []
-    for pid, vid, model in _candidate_pairs(devices):
+    pairs = _candidate_pairs(devices, state.business_file_path)
+    log.info("Key5 候选 %d 个：%s", len(pairs), [(p, v) for p, v, _ in pairs])
+    started = time.monotonic()
+    for pid, vid, model in pairs:
         data = capture_trigger.remoting_notify(
             pid, vid, "Key5", timeout=timeout or capture_trigger.DEFAULT_TIMEOUT
         )
@@ -678,6 +697,7 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 3.0, 
             accepted += 1
         else:
             last_error = str(data.get("error") or data.get("message") or last_error)
+    log.info("Key5 通知完成：accepted=%d 用时 %.2fs", accepted, time.monotonic() - started)
     if not accepted:
         return capture_trigger.TriggerResult(
             ok=False,
@@ -687,6 +707,7 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 3.0, 
         )
 
     photo = wait_for_new_photo(before, confirm_timeout) if confirm else None
+    log.info("Key5 落盘确认：%s（等待 %.1fs）", photo or "未发现新照片", confirm_timeout)
     if confirm and not photo:
         return capture_trigger.TriggerResult(
             ok=False,
