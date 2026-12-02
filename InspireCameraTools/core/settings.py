@@ -29,6 +29,8 @@ DEFAULTS: dict[str, Any] = {
     "camera_target_key": "F12",
     # 一键相机防抖（毫秒）
     "camera_debounce_ms": 250,
+    # 触发方式：single=单击，double=连续两下
+    "camera_trigger_mode": "single",
     # 通用拍照桥注入前的 Communication.dll 备份目录（remote_key 维护）
     "remote_key_bridge_backup": "",
     # 是否注册开机自启

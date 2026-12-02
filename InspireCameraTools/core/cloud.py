@@ -2,7 +2,7 @@
 
 只接三类「免费运营模式」接口（见 ``D:\\开发\\InspireWorksCloud\\docs\\api-reference.md``）：
 
-1. **匿名上报** ``client_ping``：仅上报随机设备标识 + 系统描述 + 设备名，
+1. **匿名上报** ``client_ping``：仅上报随机设备标识 + 系统描述 + 设备名 + 软件版本，
    启动后立即一次、之后每 8 分钟一次（文档建议值）；失败静默忽略，不阻塞界面。
 2. **启动弹窗公告** ``popup``：返回 0 或 1 条公告；「今日不再显示」由客户端记录。
 3. **传统手动更新** ``app_info``：比对最新版本，提示用户打开网页手动下载（不做静默/自动安装）。
@@ -10,7 +10,7 @@
 Base URL：``https://api.yfyw.top/apps/ict/api.php``（本应用 slug = ``ict``）。
 接口免登录、免令牌、无配额；响应 JSON 用 ``ok`` 字段判断成功。
 
-隐私：上报内容仅设备随机标识、系统描述、计算机名，不含账号和个人信息。
+隐私：上报内容仅设备随机标识、系统描述、计算机名、软件版本，不含账号和个人信息。
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ APP_SLUG = "ict"
 #: 客户端 API Base URL
 BASE_URL = f"https://api.yfyw.top/apps/{APP_SLUG}/api.php"
 #: 手动更新页兜底（后台未配置 page_url/latest_download_url 时使用）
-FALLBACK_UPDATE_PAGE = "https://github.com/XiaoYangTech/InspireCameraTools/releases"
+FALLBACK_UPDATE_PAGE = "https://cnb.cool/InspireWorks/InspireCameraTools/-/releases"
 
 #: 网络超时（连接, 读取）——短超时保证不卡启动
 TIMEOUT = (4.0, 8.0)
@@ -140,7 +140,8 @@ def ping() -> bool:
     key = ensure_device_key()
     data = _json_request(
         "client_ping",
-        body={"device_key": key, "os": os_description(), "device_name": device_name()},
+        body={"device_key": key, "os": os_description(), "device_name": device_name(),
+              "app_version": settings.APP_VERSION},
     )
     if data is None:
         return False

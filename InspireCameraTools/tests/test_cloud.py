@@ -117,6 +117,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(body["device_key"], "ict_1234567890abcdef")
         self.assertTrue(body["os"])
         self.assertTrue(body["device_name"])
+        self.assertTrue(body["app_version"])
 
     def test_get_popup_handles_empty_and_list(self) -> None:
         with mock.patch.object(cloud, "_json_request", return_value=[]):
