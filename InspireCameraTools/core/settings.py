@@ -29,6 +29,8 @@ DEFAULTS: dict[str, Any] = {
     "camera_target_key": "F12",
     # 一键相机防抖（毫秒）
     "camera_debounce_ms": 800,
+    # UIA 拍照按钮坐标缓存（窗口/按钮矩形，用于加速回退点击；capture_trigger 维护）
+    "uia_click_cache": {},
     # 是否注册开机自启
     "camera_autostart": False,
     # 主题名（ttkbootstrap）

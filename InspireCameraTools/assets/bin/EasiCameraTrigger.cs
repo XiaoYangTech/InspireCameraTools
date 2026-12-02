@@ -428,9 +428,17 @@ namespace InspireCameraTools
 
             public string ToJson()
             {
+                string rect = "";
+                try
+                {
+                    System.Windows.Rect r = Element.Current.BoundingRectangle;
+                    rect = ((int)r.X) + "," + ((int)r.Y) + "," + ((int)r.Width) + "," + ((int)r.Height);
+                }
+                catch { }
                 return "{\"name\":" + Json(Name) + ",\"automationId\":" + Json(AutomationId)
                     + ",\"type\":" + Json(ControlType) + ",\"score\":" + Score
-                    + ",\"enabled\":" + (Enabled ? "true" : "false") + "}";
+                    + ",\"enabled\":" + (Enabled ? "true" : "false")
+                    + ",\"rect\":" + Json(rect) + "}";
             }
         }
 
