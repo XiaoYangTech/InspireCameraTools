@@ -23,7 +23,7 @@ import tkinter as tk
 
 import ttkbootstrap as tb
 
-from core import camera_doctor, capture_trigger, hid, remote_key, settings, startup
+from core import camera_doctor, capture_trigger, hid, remote_key, settings, startup, sysinfo, window_capture
 
 from . import common, theme
 from .base_page import BasePage
@@ -434,8 +434,10 @@ class CameraPage(BasePage):
             log.info("回退 UIA：%s", fallback_reason)
             before = remote_key.photo_snapshot()
             uia_started = time.monotonic()
+            photo = None
             try:
-                result = capture_trigger.trigger_capture()
+                # 先试缓存坐标（毫秒级）；首次或缓存失效时才走完整 UIA，并限时 2.5s
+                result = capture_trigger.trigger_capture(timeout=2.5)
                 log.info(
                     "UIA 结果：ok=%s method=%s 用时 %.2fs message=%s",
                     result.ok, result.method, time.monotonic() - uia_started, result.message,
@@ -445,21 +447,43 @@ class CameraPage(BasePage):
                 result.raw["fallback_from"] = "remote-key"
                 if result.ok:
                     photo = remote_key.wait_for_new_photo(before, 1.5)
-                    if photo:
-                        result.raw["photo"] = photo
-                    else:
-                        result.ok = False
-                        result.message = (
-                            "已点击 EasiCamera「拍照」按钮，但 1.5 秒内没有出现新照片："
-                            "请确认展台画面处于相机视图（批注/白板/画面增强时 EasiCamera 会拒绝拍照），"
-                            "并确认展台已出画面"
-                        )
+                    if not photo and result.method == "uia-cached-click":
+                        log.info("缓存坐标未拍到照片，改走完整 UIA 重试")
+                        result = capture_trigger.trigger_capture(timeout=5.0, force_full=True)
+                        result.raw = dict(result.raw or {})
+                        result.raw["fallback_reason"] = fallback_reason
+                        result.raw["fallback_from"] = "remote-key"
+                        if result.ok:
+                            photo = remote_key.wait_for_new_photo(before, 1.5)
             except capture_trigger.CaptureTriggerError as exc:
                 result = capture_trigger.TriggerResult(
                     ok=False, method="uia", message=f"拍照触发助手不可用：{exc}"
                 )
             except Exception as exc:  # noqa: BLE001
                 result = capture_trigger.TriggerResult(ok=False, method="uia", message=f"拍照触发异常：{exc}")
+
+            if not photo:
+                # 最后兜底：直接截 EasiCamera 窗口（不依赖相机控制器/内部命令）
+                shot = window_capture.capture_window()
+                if shot:
+                    result = capture_trigger.TriggerResult(
+                        ok=True,
+                        method="window-capture",
+                        message=f"已截取 EasiCamera 窗口画面：{shot}",
+                        element={"name": "窗口截图", "path": shot},
+                        raw={"photo": shot, "fallback_reason": fallback_reason,
+                             "fallback_from": "remote-key"},
+                    )
+                    photo = shot
+                elif result.ok:
+                    result.ok = False
+                    result.message = (
+                        "已点击 EasiCamera「拍照」按钮，但 1.5 秒内没有出现新照片，"
+                        "窗口截图也失败：请确认 EasiCamera 窗口可见、展台画面已出图"
+                    )
+            if photo and result.ok:
+                result.raw = dict(result.raw or {})
+                result.raw["photo"] = photo
 
         def _report() -> None:
             try:
@@ -474,6 +498,13 @@ class CameraPage(BasePage):
                             f"检测到机身灯光按键（{frame.description}）→ 已模拟机身拍照键 Key5"
                             f"（{model}，第 {self._trigger_count} 次{photo_text}）",
                             "success",
+                        )
+                    elif result.method == "window-capture":
+                        shot_path = str((result.element or {}).get("path") or (result.raw or {}).get("photo") or "")
+                        self._log.log(
+                            f"检测到机身灯光按键（{frame.description}）→ Key5/UIA 未拍到，"
+                            f"已截取 EasiCamera 窗口画面（第 {self._trigger_count} 次）：{shot_path}",
+                            "warning",
                         )
                     else:
                         name = (
@@ -569,7 +600,8 @@ class CameraPage(BasePage):
             "· EasiCamera.Business.dll — 解除「EasiCamera 已注册 HID 就丢弃 Remoting 通知」门控"
             "（这是此前“能识别灯键但拍不了照”的根因）。\n\n"
             "作用：让一键相机能通过 EasiCamera 内部通道模拟机身拍照键（Key5），并在拍照后确认新照片落盘。\n"
-            "注意：请先完全退出 EasiCamera；应用补丁后必须重启 EasiCamera 才生效。\n\n继续？",
+            "注意：如果 EasiCamera 正在运行，会先自动结束 EasiCamera 与 Guardian（未保存的批注会丢失），"
+            "写入补丁后可直接从这里重新启动 EasiCamera。\n\n继续？",
         ):
             return
         try:
@@ -580,6 +612,27 @@ class CameraPage(BasePage):
             self, "应用机身拍照键补丁需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
         ):
             return
+        running = sysinfo.find_easicamera_processes()
+        if running:
+            if not common.ask_yes_no(
+                self,
+                "结束 EasiCamera 后打补丁",
+                "检测到 EasiCamera 相关进程：" + "、".join(running) + "\n\n"
+                "将强制结束它们再写入补丁（未保存的批注会丢失）。继续？",
+            ):
+                try:
+                    self._remote_patch_button.configure(state="normal")
+                except tk.TclError:
+                    pass
+                return
+            ok, detail = sysinfo.terminate_easicamera()
+            self._log.log(detail if ok else f"结束 EasiCamera 失败：{detail}", "info" if ok else "error")
+            if not ok:
+                try:
+                    self._remote_patch_button.configure(state="normal")
+                except tk.TclError:
+                    pass
+                return
         self._log.log("正在应用机身拍照键补丁…", "info")
 
         def _worker() -> None:
@@ -601,6 +654,16 @@ class CameraPage(BasePage):
                         common.show_warning(self, "启用失败", message)
                 finally:
                     self._refresh_remote_state()
+                if result.get("ok"):
+                    try:
+                        main_dir = remote_key.detect().main_dir
+                    except Exception:  # noqa: BLE001
+                        main_dir = ""
+                    if main_dir and common.ask_yes_no(
+                        self, "启动 EasiCamera", "补丁已写入。是否立即启动 EasiCamera，让补丁生效？"
+                    ):
+                        launched, detail = sysinfo.launch_easicamera(main_dir)
+                        self._log.log(detail, "info" if launched else "error")
 
             self._ui(_report)
 

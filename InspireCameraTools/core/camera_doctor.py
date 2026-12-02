@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import capture_trigger, dotnet_meta, hid, patch_engine, remote_key, settings, sysinfo
+from . import capture_trigger, dotnet_meta, hid, patch_engine, remote_key, settings, sysinfo, window_capture
 
 def _file_info(path: str) -> dict:
     info = {"path": path, "exists": os.path.isfile(path)}
@@ -26,6 +26,37 @@ def _file_info(path: str) -> dict:
     except OSError as exc:
         info["error"] = str(exc)
     return info
+
+
+def _easicamera_window_info() -> dict:
+    info: dict = {"found": False}
+    try:
+        hwnd = window_capture.find_easicamera_window()
+    except Exception:  # noqa: BLE001
+        hwnd = 0
+    if not hwnd:
+        return info
+    rect = window_capture.window_rect(hwnd)
+    info.update({"found": True, "hwnd": int(hwnd), "rect": str(rect) if rect else ""})
+    return info
+
+
+def _easicamera_log_lines(limit: int = 60) -> list[str]:
+    """从 EasiCamera 自己的日志里挑出相机/HID/拍照相关行（便于判断控制器是否创建）。"""
+    root = Path(os.environ.get("APPDATA", "")) / "Seewo" / "EasiCamera" / "Log"
+    try:
+        files = sorted(root.glob("*/all_info.txt"), key=lambda item: item.stat().st_mtime, reverse=True)
+    except OSError:
+        return []
+    if not files:
+        return []
+    try:
+        lines = files[0].read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    keywords = ("device", "camera", "hid", "sc0", "capture", "photo", "controller", "展台", "拍照")
+    picked = [line for line in lines if any(word in line.lower() for word in keywords)]
+    return picked[-limit:]
 
 
 def collect(probe_uia: bool = True) -> dict:
@@ -58,6 +89,8 @@ def collect(probe_uia: bool = True) -> dict:
                 for ts in remote_key.process_start_times()
             ],
         },
+        "window": _easicamera_window_info(),
+        "easicamera_log": _easicamera_log_lines(),
     }
 
     devices = remote_key._camera_devices()
@@ -159,6 +192,15 @@ def format_report(data: dict) -> str:
     add("")
     add("--- EasiCamera 进程 ---")
     add(f"running={easi.get('running')} processes={easi.get('processes')} start={easi.get('start_times')}")
+    window = data.get("window") or {}
+    add(f"window: found={window.get('found')} hwnd={window.get('hwnd')} rect={window.get('rect')}")
+
+    log_lines = data.get("easicamera_log") or []
+    if log_lines:
+        add("")
+        add("--- EasiCamera 日志（相机/HID/拍照相关）---")
+        for line in log_lines[-25:]:
+            add(line)
 
     add("")
     add("--- HID 设备 ---")
@@ -178,6 +220,9 @@ def format_report(data: dict) -> str:
         )
     add(f"accepted={(data.get('key5') or {}).get('accepted')} "
         f"notify_elapsed_ms={(data.get('key5') or {}).get('notify_elapsed_ms')}")
+    if (data.get("key5") or {}).get("attempts") and not (data.get("key5") or {}).get("accepted"):
+        add("提示：Notify 全部返回 false，通常表示 EasiCamera 当前没有活动的相机控制器，")
+        add("      或相机被当作第三方设备（HidComponent 为空）。请让相机画面显示出来后再诊断。")
     add(f"新照片：{(data.get('key5') or {}).get('new_photo') or '（无）'}")
     add(f"照片目录：{(data.get('photo') or {}).get('watch_dirs')}")
 

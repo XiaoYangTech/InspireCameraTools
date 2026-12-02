@@ -659,3 +659,42 @@ def open_url(url: str) -> tuple[bool, str]:
         return True, ""
     except Exception as exc:  # noqa: BLE001
         return False, str(exc)
+
+
+# ---------------------------------------------------------------------------
+# 进程控制（打补丁前结束 EasiCamera / 打完启动）
+# ---------------------------------------------------------------------------
+def terminate_easicamera(wait: float = 6.0) -> tuple[bool, str]:
+    """结束 EasiCamera.exe 与 EasiCameraGuardian.exe，等待进程退出。"""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    for name in ("EasiCamera.exe", "EasiCameraGuardian.exe"):
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/IM", name],
+                capture_output=True,
+                timeout=10,
+                creationflags=flags,
+            )
+        except Exception:  # noqa: BLE001 - 进程不存在/权限不足都继续等
+            pass
+    deadline = time.time() + max(0.0, wait)
+    while time.time() < deadline:
+        if not find_easicamera_processes():
+            return True, "EasiCamera 已退出"
+        time.sleep(0.2)
+    left = find_easicamera_processes()
+    if left:
+        return False, "仍在运行：" + "、".join(left)
+    return True, "EasiCamera 已退出"
+
+
+def launch_easicamera(main_dir: str) -> tuple[bool, str]:
+    """从 Main 目录启动 EasiCamera.exe（继承当前管理员权限）。"""
+    exe = os.path.join(main_dir, "EasiCamera.exe")
+    if not os.path.isfile(exe):
+        return False, f"未找到 {exe}"
+    try:
+        subprocess.Popen([exe], cwd=main_dir, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError as exc:
+        return False, f"启动失败：{exc}"
+    return True, "已启动 EasiCamera"
