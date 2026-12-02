@@ -53,7 +53,7 @@ import time
 from ctypes import wintypes
 from dataclasses import dataclass
 
-from . import capture_trigger, dotnet_meta, hid, patch_engine, settings, sysinfo
+from . import bridge_patch, capture_trigger, dotnet_meta, hid, patch_engine, settings, sysinfo
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +101,8 @@ class RemoteKeyState:
     business_offset: int | None = None
     business_field_token: int | None = None
     business_mode: str = ""
+    # 通用拍照桥（CaptureBridge 已注入 Communication.dll）
+    bridge: bool = False
 
     @property
     def installed(self) -> bool:
@@ -279,24 +281,26 @@ def detect(main_dir: str | None = None) -> RemoteKeyState:
     starts = process_start_times("EasiCamera.exe") if running else []
     process_start = max(starts) if starts else None
     patch_ts = float(settings.get("remote_key_patch_ts") or 0.0)
-    patched_any = comm_target.patched or business_target.patched
+    bridge = bridge_patch.is_patched(file_path)
+    patched_any = comm_target.patched or business_target.patched or bridge
     pending = bool(patched_any and running and process_start and patch_ts and process_start < patch_ts - 2)
 
-    if comm_target.patched and business_target.patched:
+    if comm_target.patched and business_target.patched and bridge:
         state = "patched"
-        message = "机身拍照键补丁已启用（Communication + Business 双补丁，自动识别）"
+        message = "机身拍照键补丁已启用（Communication + Business + 通用拍照桥，自动识别）"
     elif patched_any:
         state = "partial"
         message = (
             "机身拍照键补丁不完整（"
             f"Communication {'已补' if comm_target.patched else '未补'} / "
-            f"Business {'已补' if business_target.patched else '未补'}），请重新启用"
+            f"Business {'已补' if business_target.patched else '未补'} / "
+            f"通用拍照桥 {'已注入' if bridge else '未注入'}），请重新启用"
         )
     else:
         state = "original"
         message = (
-            f"可自动识别两处补丁点（Communication 0x{comm_target.offset:X} / "
-            f"Business 0x{business_target.offset:X}），未启用；一键相机当前回退 UI 自动化"
+            f"可自动识别补丁点（Communication 0x{comm_target.offset:X} / "
+            f"Business 0x{business_target.offset:X}），未启用"
         )
     if pending:
         message += "（需重启 EasiCamera 生效）"
@@ -312,6 +316,7 @@ def detect(main_dir: str | None = None) -> RemoteKeyState:
         patch_ts=patch_ts,
         pending_restart=pending,
         ready=bool(state == "patched" and not pending),
+        bridge=bridge,
         offset=comm_target.offset,
         field_token=comm_target.field_token,
         mode=comm_target.mode,
@@ -430,6 +435,12 @@ def apply_patch(main_dir: str | None = None) -> dict:
             raise RuntimeError("Communication.dll 写入后校验失败")
         if dotnet_meta.locate_hid_gate(_read_bytes(state.business_file_path)) is None:
             raise RuntimeError("Business.dll 写入后校验失败")
+        # 注入通用拍照桥：不再依赖 CurrentCameraController/HidComponent
+        bridge_result = bridge_patch.apply(state.main_dir, state.file_path, backup_dir)
+        if not bridge_result.get("ok"):
+            raise RuntimeError(str(bridge_result.get("message") or "通用拍照桥注入失败"))
+        if not bridge_patch.is_patched(state.file_path):
+            raise RuntimeError("通用拍照桥注入后校验失败")
         settings.set("remote_key_patch_ts", time.time())
         settings.set("remote_key_patch_version", state.version or "auto")
     except Exception as exc:  # noqa: BLE001
@@ -450,7 +461,8 @@ def apply_patch(main_dir: str | None = None) -> dict:
         "mode": state.mode,
         "backup_dir": backup_dir,
         "message": (
-            "机身拍照键补丁已启用（Communication 0x%X + Business 0x%X），请重启 EasiCamera 使其生效"
+            "机身拍照键补丁已启用（Communication 0x%X + Business 0x%X + 通用拍照桥），"
+            "请重启 EasiCamera 使其生效"
             % (comm_check.offset, business_check.offset)
         ),
     }
@@ -459,6 +471,14 @@ def apply_patch(main_dir: str | None = None) -> dict:
 def restore_patch(main_dir: str | None = None) -> dict:
     """恢复 Communication.dll / Business.dll 为原版（用于出问题/卸载时回滚）。"""
     state = detect(main_dir)
+    if bridge_patch.is_patched(state.file_path):
+        # 桥补丁不是等长字节修改，必须先用注入前的字节补丁版本覆盖，再走字节回滚
+        if not bridge_patch.restore_pre_bridge(state.file_path):
+            return {
+                "ok": False,
+                "message": "缺少通用拍照桥的注入前备份，无法自动恢复；请重新安装 EasiCamera 或使用官方安装包修复",
+            }
+        state = detect(main_dir)
     if state.state not in ("patched", "partial") or state.offset is None or state.business_offset is None:
         return {"ok": True, "nothing": True, "message": "当前不是补丁状态，无需恢复", "state": state}
     guard = _running_guard()
@@ -525,6 +545,7 @@ def restore_patch(main_dir: str | None = None) -> dict:
             patch_engine._write_atomic(target, restored)
             written[name] = current
         settings.set("remote_key_patch_ts", 0.0)
+        bridge_patch.clear_backup_setting()
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "message": f"写入失败：{exc}"}
     return {
@@ -673,20 +694,24 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 1.5, 
         return capture_trigger.TriggerResult(
             ok=False, method="remote-key", message="EasiCamera 未运行，请先打开希沃视频展台"
         )
-    devices = _camera_devices()
-    if not devices:
-        return capture_trigger.TriggerResult(
-            ok=False,
-            method="remote-key",
-            message="未检测到展台 HID 设备（请确认展台已连接、EasiCamera 已识别到设备）",
-        )
+    if state.bridge:
+        # 通用拍照桥与 pid/vid 无关，发一次即可（Notify 里已被改成直接执行拍照命令）
+        pairs = [(3921, 8183, "通用拍照桥")]
+    else:
+        devices = _camera_devices()
+        if not devices:
+            return capture_trigger.TriggerResult(
+                ok=False,
+                method="remote-key",
+                message="未检测到展台 HID 设备（请确认展台已连接、EasiCamera 已识别到设备）",
+            )
+        pairs = _candidate_pairs(devices, state.business_file_path)
 
     before = photo_snapshot() if confirm else set()
     last_error = ""
     accepted = 0
     attempts: list[dict] = []
-    pairs = _candidate_pairs(devices, state.business_file_path)
-    log.info("Key5 候选 %d 个：%s", len(pairs), [(p, v) for p, v, _ in pairs])
+    log.info("Key5 候选 %d 个：%s（bridge=%s）", len(pairs), [(p, v) for p, v, _ in pairs], state.bridge)
     started = time.monotonic()
     for pid, vid, model in pairs:
         data = capture_trigger.remoting_notify(
@@ -727,7 +752,7 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 1.5, 
     }
     if photo:
         element["photo"] = photo
-    message = "已通过 EasiCamera 内部通道模拟机身拍照键（Key5）"
+    message = "已通过通用拍照桥执行 EasiCamera 拍照命令" if state.bridge else "已通过 EasiCamera 内部通道模拟机身拍照键（Key5）"
     if photo:
         message += "，照片已保存：%s" % photo
     return capture_trigger.TriggerResult(

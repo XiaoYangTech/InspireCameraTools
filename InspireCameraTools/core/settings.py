@@ -14,7 +14,7 @@ from typing import Any
 
 APP_NAME = "InspireCameraTools"
 APP_NAME_CN = "亿方展台管家"
-APP_VERSION = "1.1.2"
+APP_VERSION = "1.1.3"
 ORG_NAME = "InspireCameraTools"
 
 #: 默认配置。新增配置项只需在这里加默认值，旧配置文件自动兼容。
@@ -29,8 +29,8 @@ DEFAULTS: dict[str, Any] = {
     "camera_target_key": "F12",
     # 一键相机防抖（毫秒）
     "camera_debounce_ms": 800,
-    # UIA 拍照按钮坐标缓存（窗口/按钮矩形，用于加速回退点击；capture_trigger 维护）
-    "uia_click_cache": {},
+    # 通用拍照桥注入前的 Communication.dll 备份目录（remote_key 维护）
+    "remote_key_bridge_backup": "",
     # 是否注册开机自启
     "camera_autostart": False,
     # 主题名（ttkbootstrap）

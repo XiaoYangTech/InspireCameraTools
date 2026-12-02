@@ -24,7 +24,6 @@ EasiCamera 没有拍照快捷键，“一键相机”早期实现是向前台窗
 
 from __future__ import annotations
 
-import ctypes
 import json
 import logging
 import os
@@ -34,8 +33,6 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-
-from . import settings, window_capture
 
 log = logging.getLogger(__name__)
 
@@ -211,110 +208,9 @@ def _run_helper(args: list[str], timeout: float = DEFAULT_TIMEOUT) -> dict:
         return {"ok": False, "error": f"助手输出无法解析：{line[:300]}"}
 
 
-#: UIA 按钮坐标缓存：第一次成功后，后续按缓存的窗口/按钮坐标直接鼠标点击，
-#: 避免每次都做一次完整的 UIA 树遍历（真机上 UIA 可能耗时 1-5 秒）。
-_CLICK_CACHE_KEY = "uia_click_cache"
-_CACHE_MAX_AGE = 7 * 86400
-
-
-def _window_rect(hwnd: int):
-    rect = ctypes.wintypes.RECT()
-    if not ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
-        return None
-    return (int(rect.left), int(rect.top), int(rect.right), int(rect.bottom))
-
-
-def _parse_rect(value) -> tuple | None:
-    try:
-        parts = [int(float(item)) for item in str(value or "").split(",")]
-    except (TypeError, ValueError):
-        return None
-    if len(parts) != 4 or parts[2] <= 0 or parts[3] <= 0:
-        return None
-    return tuple(parts)
-
-
-def _save_click_cache(window_rect: tuple, button_rect: tuple) -> None:
-    try:
-        settings.set(
-            _CLICK_CACHE_KEY,
-            {"window": list(window_rect), "button": list(button_rect), "ts": time.time()},
-        )
-    except Exception:  # noqa: BLE001 - 缓存失败不影响触发
-        log.debug("保存 UIA 点击缓存失败", exc_info=True)
-
-
-def _update_click_cache(result: TriggerResult) -> None:
-    button_rect = _parse_rect((result.element or {}).get("rect"))
-    if not button_rect:
-        return
-    hwnd = window_capture.find_easicamera_window()
-    if not hwnd:
-        return
-    window_rect = _window_rect(hwnd)
-    if window_rect:
-        _save_click_cache(window_rect, button_rect)
-
-
-def _try_cached_click() -> TriggerResult | None:
-    cache = settings.get(_CLICK_CACHE_KEY) or {}
-    if not isinstance(cache, dict):
-        return None
-    button = cache.get("button") or []
-    window = cache.get("window") or []
-    if len(button) != 4 or len(window) != 4:
-        return None
-    if time.time() - float(cache.get("ts") or 0) > _CACHE_MAX_AGE:
-        return None
-    hwnd = window_capture.find_easicamera_window()
-    if not hwnd:
-        return None
-    current = _window_rect(hwnd)
-    if not current or any(abs(current[index] - int(window[index])) > 3 for index in range(4)):
-        settings.set(_CLICK_CACHE_KEY, {})  # 窗口移动/缩放，缓存作废
-        return None
-    user32 = ctypes.windll.user32
-    if user32.IsIconic(hwnd):
-        user32.ShowWindow(hwnd, 9)
-        time.sleep(0.25)
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.05)
-    x = int(button[0]) + int(button[2]) // 2
-    y = int(button[1]) + int(button[3]) // 2
-    user32.SetCursorPos(x, y)
-    user32.mouse_event(0x0002, 0, 0, 0, 0)  # LEFTDOWN
-    user32.mouse_event(0x0004, 0, 0, 0, 0)  # LEFTUP
-    log.info("UIA 缓存点击：按钮中心 (%s,%s)", x, y)
-    return TriggerResult(
-        ok=True,
-        method="uia-cached-click",
-        message="已按缓存坐标点击拍照按钮",
-        element={"rect": ",".join(str(value) for value in button), "name": "拍照（缓存）"},
-    )
-
-
 def probe_capture_button(timeout: float = DEFAULT_TIMEOUT) -> dict:
-    """检测 EasiCamera 拍照按钮（不实际点击），返回助手原始 JSON。"""
-    data = _run_helper(["capture", "--dry-run"], timeout=timeout)
-    if isinstance(data, dict) and data.get("ok"):
-        _update_click_cache(_to_result(data))
-    return data
-
-
-def trigger_capture(wait_ms: int = 0, timeout: float = DEFAULT_TIMEOUT, force_full: bool = False) -> TriggerResult:
-    """触发 EasiCamera 拍照：优先缓存坐标点击，失败/无缓存时走完整 UIA。"""
-    if not force_full:
-        cached = _try_cached_click()
-        if cached is not None:
-            return cached
-    args = ["capture"]
-    if wait_ms > 0:
-        args += ["--wait-ms", str(int(wait_ms))]
-    data = _run_helper(args, timeout=timeout)
-    result = _to_result(data)
-    if result.ok:
-        _update_click_cache(result)
-    return result
+    """检测 EasiCamera 拍照按钮（仅诊断，不实际点击）。"""
+    return _run_helper(["capture", "--dry-run"], timeout=timeout)
 
 
 def _to_result(data: dict) -> TriggerResult:

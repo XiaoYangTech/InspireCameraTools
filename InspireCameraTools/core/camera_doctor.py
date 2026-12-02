@@ -1,7 +1,7 @@
 """一键相机链路诊断：把"按灯键→拍照"每一环的状态写成可回传的报告。
 
 覆盖：安装目录、补丁状态与文件哈希、EasiCamera 进程/启动时间、HID 设备、
-Key5 通知候选与实际返回、照片落盘目录、UIA 拍照按钮探测耗时。
+Key5 通知候选与实际返回、照片落盘目录、EasiCamera 自身日志。
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import capture_trigger, dotnet_meta, hid, patch_engine, remote_key, settings, sysinfo, window_capture
+from . import dotnet_meta, hid, patch_engine, remote_key, settings, sysinfo
 
 def _file_info(path: str) -> dict:
     info = {"path": path, "exists": os.path.isfile(path)}
@@ -25,19 +25,6 @@ def _file_info(path: str) -> dict:
         info["sha256"] = patch_engine.sha256_bytes(open(path, "rb").read())
     except OSError as exc:
         info["error"] = str(exc)
-    return info
-
-
-def _easicamera_window_info() -> dict:
-    info: dict = {"found": False}
-    try:
-        hwnd = window_capture.find_easicamera_window()
-    except Exception:  # noqa: BLE001
-        hwnd = 0
-    if not hwnd:
-        return info
-    rect = window_capture.window_rect(hwnd)
-    info.update({"found": True, "hwnd": int(hwnd), "rect": str(rect) if rect else ""})
     return info
 
 
@@ -59,7 +46,7 @@ def _easicamera_log_lines(limit: int = 60) -> list[str]:
     return picked[-limit:]
 
 
-def collect(probe_uia: bool = True) -> dict:
+def collect() -> dict:
     """采集一次完整链路状态（会真的发送一次 Key5 并检查落盘）。"""
     started = time.monotonic()
     state = remote_key.detect()
@@ -89,7 +76,6 @@ def collect(probe_uia: bool = True) -> dict:
                 for ts in remote_key.process_start_times()
             ],
         },
-        "window": _easicamera_window_info(),
         "easicamera_log": _easicamera_log_lines(),
     }
 
@@ -104,7 +90,10 @@ def collect(probe_uia: bool = True) -> dict:
         }
         for dev in devices
     ]
-    pairs = remote_key._candidate_pairs(devices, state.business_file_path)
+    if state.bridge:
+        pairs = [(3921, 8183, "通用拍照桥")]
+    else:
+        pairs = remote_key._candidate_pairs(devices, state.business_file_path)
     data["candidates"] = [{"pid": p, "vid": v, "source": src} for p, v, src in pairs]
 
     data["photo"] = {
@@ -150,18 +139,6 @@ def collect(probe_uia: bool = True) -> dict:
             "photo_count_after": len(remote_key.photo_snapshot()),
         }
 
-    if probe_uia:
-        t0 = time.monotonic()
-        try:
-            probe = capture_trigger.probe_capture_button()
-            data["uia"] = {
-                "ok": bool(probe.get("ok")),
-                "error": probe.get("error") or "",
-                "element": probe.get("element") or {},
-                "elapsed_ms": int((time.monotonic() - t0) * 1000),
-            }
-        except Exception as exc:  # noqa: BLE001
-            data["uia"] = {"ok": False, "error": f"{exc.__class__.__name__}: {exc}"}
     data["elapsed_ms"] = int((time.monotonic() - started) * 1000)
     return data
 
@@ -192,8 +169,6 @@ def format_report(data: dict) -> str:
     add("")
     add("--- EasiCamera 进程 ---")
     add(f"running={easi.get('running')} processes={easi.get('processes')} start={easi.get('start_times')}")
-    window = data.get("window") or {}
-    add(f"window: found={window.get('found')} hwnd={window.get('hwnd')} rect={window.get('rect')}")
 
     log_lines = data.get("easicamera_log") or []
     if log_lines:
@@ -226,15 +201,6 @@ def format_report(data: dict) -> str:
     add(f"新照片：{(data.get('key5') or {}).get('new_photo') or '（无）'}")
     add(f"照片目录：{(data.get('photo') or {}).get('watch_dirs')}")
 
-    uia = data.get("uia")
-    if uia:
-        add("")
-        add("--- UIA 拍照按钮探测 ---")
-        add(f"ok={uia.get('ok')} elapsed={uia.get('elapsed_ms')}ms error={uia.get('error')}")
-        element = uia.get("element") or {}
-        if element:
-            add(f"element={json.dumps(element, ensure_ascii=False)}")
-
     add("")
     add(f"总耗时：{data.get('elapsed_ms')}ms")
     return "\n".join(lines)
@@ -246,7 +212,7 @@ def save_report(text: str) -> Path:
     return path
 
 
-def run(probe_uia: bool = True) -> tuple[dict, str, Path]:
-    data = collect(probe_uia=probe_uia)
+def run() -> tuple[dict, str, Path]:
+    data = collect()
     text = format_report(data)
     return data, text, save_report(text)
