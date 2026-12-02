@@ -154,7 +154,10 @@ class ApplyRestoreTests(unittest.TestCase):
 
                 with open(os.path.join(main, remote_key.FILE_NAME), "rb") as fh:
                     data = fh.read()
-                self.assertEqual(data[rule["offset"]], remote_key.PATCHED_BYTE)
+                relocated = dotnet_meta.locate_target(data)
+                self.assertIsNotNone(relocated)
+                self.assertTrue(relocated.patched)
+                self.assertEqual(data[relocated.offset], remote_key.PATCHED_BYTE)
 
                 business_path = os.path.join(main, remote_key.BUSINESS_FILE_NAME)
                 with open(business_path, "rb") as fh:

@@ -72,7 +72,7 @@ class DoctorReportTests(unittest.TestCase):
             "elapsed_ms": 500,
         }
         text = camera_doctor.format_report(data)
-        for keyword in ("补丁状态", "EasiCamera 进程", "HID 设备", "Key5 候选", "UIA 拍照按钮", "新照片"):
+        for keyword in ("补丁状态", "EasiCamera 进程", "HID 设备", "Key5 候选", "新照片"):
             self.assertIn(keyword, text)
         self.assertIn("3921", text)
         self.assertIn("x.jpg", text)

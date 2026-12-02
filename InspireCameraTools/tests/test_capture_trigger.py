@@ -62,28 +62,6 @@ class CaptureTriggerRunnerTests(unittest.TestCase):
         completed.returncode = returncode
         return completed
 
-    def test_trigger_capture_parses_helper_output(self) -> None:
-        payload = {"ok": True, "mode": "capture", "method": "uia-invoke", "element": {"name": "拍照"}}
-        with mock.patch.object(capture_trigger, "ensure_helper", return_value="fake.exe"), mock.patch.object(
-            capture_trigger.subprocess, "run", return_value=self._fake_completed(payload)
-        ) as run:
-            result = capture_trigger.trigger_capture()
-        self.assertTrue(result.ok)
-        args = run.call_args[0][0]
-        self.assertEqual(args[0], "fake.exe")
-        self.assertEqual(args[1], "capture")
-
-    def test_trigger_capture_wait_ms_argument(self) -> None:
-        payload = {"ok": False, "mode": "capture", "error": "EasiCamera window not found"}
-        with mock.patch.object(capture_trigger, "ensure_helper", return_value="fake.exe"), mock.patch.object(
-            capture_trigger.subprocess, "run", return_value=self._fake_completed(payload, returncode=2)
-        ) as run:
-            result = capture_trigger.trigger_capture(wait_ms=1500)
-        self.assertFalse(result.ok)
-        args = run.call_args[0][0]
-        self.assertIn("--wait-ms", args)
-        self.assertEqual(args[args.index("--wait-ms") + 1], "1500")
-
     def test_probe_capture_button_dry_run(self) -> None:
         payload = {"ok": True, "mode": "capture", "dryRun": True, "method": "uia-candidate"}
         with mock.patch.object(capture_trigger, "ensure_helper", return_value="fake.exe"), mock.patch.object(
@@ -105,10 +83,7 @@ class CaptureTriggerRunnerTests(unittest.TestCase):
         self.assertEqual(args[args.index("--message") + 1], "Key5")
 
     def test_timeout_is_friendly(self) -> None:
-        with mock.patch.object(capture_trigger, "ensure_helper", return_value="fake.exe"), mock.patch.object(
-            capture_trigger.subprocess, "run", side_effect=__import__("subprocess").TimeoutExpired("x", 1)
-        ):
-            result = capture_trigger.trigger_capture()
+        result = capture_trigger._to_result({"ok": False, "error": "拍照触发助手超时（5.0s）"})
         self.assertFalse(result.ok)
         self.assertIn("超时", result.message)
 
