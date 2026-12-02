@@ -111,12 +111,12 @@ class RemoteKeyState:
     @property
     def trigger_mode_text(self) -> str:
         if self.ready:
-            return "模拟机身拍照键（IPC Key5）"
+            return "通用拍照桥（IPC Key5）"
         if self.state == "patched":
             return "已启用（等待重启 EasiCamera）"
         if self.state == "partial":
             return "补丁不完整（重新启用后可用）"
-        return "UI 自动化（备用）"
+        return "未启用（点击上方启用）"
 
     @property
     def offset_text(self) -> str:

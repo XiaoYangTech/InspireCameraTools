@@ -61,7 +61,7 @@ jobs:
           SIZE=$(stat -c%s "$FILE")
           SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
           CHANGELOG=$(gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body)
-          PAGE_URL="https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          PAGE_URL="https://cnb.cool/InspireWorks/InspireCameraTools/-/releases/tag/$TAG"
           ASSET_URL="https://cnb.cool/InspireWorks/InspireCameraTools/-/releases/download/$TAG/$NAME"
 
           jq -n \

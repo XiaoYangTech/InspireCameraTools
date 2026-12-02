@@ -56,6 +56,10 @@ class CameraPage(BasePage):
         self._trigger_count = 0
         self._triggering = False
         self._debounce_ms = min(300, max(100, int(settings.get("camera_debounce_ms") or 250)))
+        self._trigger_mode = "double" if settings.get("camera_trigger_mode") == "double" else "single"
+        self._last_press_ts = 0.0
+        self._double_pending = False
+        self._double_first_ts = 0.0
         self._remote_state: remote_key.RemoteKeyState | None = None
         super().__init__(master, app)
 
@@ -124,8 +128,24 @@ class CameraPage(BasePage):
             bootstyle="secondary",
             command=self._on_debounce_changed,
         )
-        debounce_spin.pack(side="left", padx=(0, theme.px(18)))
+        debounce_spin.pack(side="left", padx=(0, theme.px(10)))
         debounce_spin.bind("<FocusOut>", lambda _e: self._on_debounce_changed())
+        # 单击/双击触发方式
+        tk.Label(options, text="触发", bg=theme.WHITE, fg=theme.MUTED, font=theme.font(10)).pack(
+            side="left", padx=(0, theme.px(6))
+        )
+        self._mode_var = tk.StringVar(value=self._trigger_mode)
+        for text, value in (("单击", "single"), ("双击", "double")):
+            tb.Radiobutton(
+                options,
+                text=text,
+                variable=self._mode_var,
+                value=value,
+                bootstyle="secondary-toolbutton",
+                command=self._on_mode_changed,
+                cursor="hand2",
+            ).pack(side="left", padx=(0, theme.px(3)))
+        tk.Frame(options, bg=theme.WHITE, width=theme.px(10)).pack(side="left")
         # 开机自启
         self._autostart_var = tk.BooleanVar(value=startup.is_autostart_enabled())
         self._autostart_switch = tb.Checkbutton(
@@ -402,10 +422,33 @@ class CameraPage(BasePage):
             self._last_led_on = frame.led_on
         self._ui(lambda: self._handle_trigger_frame(frame))
 
+    def _on_mode_changed(self) -> None:
+        mode = "double" if self._mode_var.get() == "double" else "single"
+        self._trigger_mode = mode
+        self._double_pending = False
+        try:
+            settings.set("camera_trigger_mode", mode)
+        except Exception:  # noqa: BLE001
+            pass
+        self._log.log("触发方式：" + ("双击（连续两下）" if mode == "double" else "单击"), "info")
+        self._refresh_remote_state()
+
     def _handle_trigger_frame(self, frame: hid.FrameInfo) -> None:
         if not self._enabled:
             return
         now = time.monotonic()
+        if self._trigger_mode == "double":
+            # 同一次按键会连发多帧，先按 250ms 合并为“一下”
+            if now - self._last_press_ts < 0.25:
+                return
+            self._last_press_ts = now
+            if not self._double_pending or now - self._double_first_ts > 1.2:
+                self._double_pending = True
+                self._double_first_ts = now
+                self._log.log("双击拍照：已收到第 1 下，请在 1.2 秒内再按一下", "muted")
+                return
+            self._double_pending = False
+            self._log.log("双击拍照：收到第 2 下，开始拍照", "info")
         elapsed_ms = (now - self._last_trigger) * 1000.0
         if self._last_trigger and elapsed_ms < self._debounce_ms:
             self._log.log(
@@ -477,7 +520,8 @@ class CameraPage(BasePage):
     def _apply_remote_state(self, state: remote_key.RemoteKeyState) -> None:
         self._remote_state = state
         try:
-            self._status_values["trigger"].configure(text=state.trigger_mode_text)
+            mode_text = "双击" if self._trigger_mode == "double" else "单击"
+            self._status_values["trigger"].configure(text=f"{state.trigger_mode_text} · {mode_text}")
             self._remote_hint.configure(text=self._remote_hint_text(state))
             patched = state.state == "patched"
             installed = state.state in ("patched", "partial")
