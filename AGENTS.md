@@ -123,6 +123,11 @@
   **不自动改版本号、不自动生成正文**。
 - 本地一键打包：`python InspireCameraTools/build/build_py38.py` →
   `python build/build_installer.py --source InspireCameraTools/build/py38_dist/InspireCameraTools`。
+- **亿方智云版本记录（ci_publish）**：Release 构建完成后由
+  `.github/workflows/cloud-publish.yml` 调用 `https://api.yfyw.top/api.php?route=ci_publish`
+  写入 `slug=ict` 的版本/正文/下载页（x64 安装包 size+SHA-256）；需要仓库 Secret
+  `YF_RELEASE_TOKEN`（未配置则跳过并 warning）。GitHub/CNB Release 不会自动同步到智云，
+  发版必须确认智云 `app_info.latest_version` 已更新。
 
 ---
 

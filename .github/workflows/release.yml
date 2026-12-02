@@ -39,6 +39,8 @@ jobs:
   build:
     name: Build Windows x64 installer
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     env:
       PYTHONIOENCODING: utf-8
     steps:
@@ -185,3 +187,11 @@ jobs:
           - 大小: ${{ steps.package.outputs.size_mb }} MB
           - SHA256: ${{ steps.package.outputs.sha256 }}
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  publish-cloud:
+    name: Publish to 亿方智云
+    needs: build
+    uses: ./.github/workflows/cloud-publish.yml
+    with:
+      tag: ${{ needs.build.outputs.tag }}
+    secrets: inherit

@@ -1,0 +1,101 @@
+# 亿方智云版本发布（ci_publish）
+#
+# 触发方式：
+#   - release.yml 构建完成后自动调用（workflow_call）
+#   - workflow_dispatch 手动指定已存在的 tag（补发/重发版本记录）
+#
+# 需要的仓库 Secret：YF_RELEASE_TOKEN（亿方智云后台「设置 → CI/CD 发布」生成，
+# 与 AnyThingDraw 使用的是同一类令牌）。未配置时跳过并给出 warning，不影响 Release 本身。
+
+name: Publish to 亿方智云
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要写入智云的 tag（必须已有 GitHub Release，例如 v1.1.0）'
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        description: '要写入智云的 tag'
+        required: true
+        type: string
+    secrets:
+      YF_RELEASE_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: 写入智云版本记录
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检查发布令牌
+        id: token
+        env:
+          RELEASE_TOKEN: ${{ secrets.YF_RELEASE_TOKEN }}
+        run: |
+          if [ -z "$RELEASE_TOKEN" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::未配置 YF_RELEASE_TOKEN（GitHub 仓库 Secrets），跳过亿方智云发布"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 发布版本信息到亿方智云
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TOKEN: ${{ secrets.YF_RELEASE_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -e
+          mkdir -p out
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern '*.exe' --dir out
+          FILE=$(ls out/*.exe | head -1)
+          NAME=$(basename "$FILE")
+          SIZE=$(stat -c%s "$FILE")
+          SHA=$(sha256sum "$FILE" | cut -d' ' -f1)
+          CHANGELOG=$(gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body)
+          PAGE_URL="https://github.com/${{ github.repository }}/releases/tag/$TAG"
+          ASSET_URL="https://cnb.cool/InspireWorks/InspireCameraTools/-/releases/download/$TAG/$NAME"
+
+          jq -n \
+            --arg slug "ict" \
+            --arg version "$TAG" \
+            --arg release_date "$(date +%F)" \
+            --arg changelog "$CHANGELOG" \
+            --arg page_url "$PAGE_URL" \
+            --arg url "$ASSET_URL" \
+            --argjson size "$SIZE" \
+            --arg sha "$SHA" \
+            '{
+              slug: $slug,
+              version: $version,
+              release_date: $release_date,
+              changelog: $changelog,
+              page_url: $page_url,
+              assets: [
+                { os: "win32", arch: "x64", os_label: "Windows（64 位）", url: $url, size_bytes: $size, sha256: $sha }
+              ]
+            }' > body.json
+
+          echo "--- 发布内容 ---"
+          cat body.json
+
+          HTTP=$(curl -sS -o resp.json -w '%{http_code}' -X POST \
+            "https://api.yfyw.top/api.php?route=ci_publish" \
+            -H "Content-Type: application/json" \
+            -H "X-Release-Token: $RELEASE_TOKEN" \
+            --data-binary @body.json)
+          echo "HTTP $HTTP"
+          cat resp.json
+          if [ "$HTTP" != "201" ]; then
+            echo "::error::亿方智云版本发布失败（HTTP $HTTP）"
+            exit 1
+          fi
+          echo "亿方智云版本信息发布成功"
