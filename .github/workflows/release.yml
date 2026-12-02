@@ -188,9 +188,56 @@ jobs:
           - SHA256: ${{ steps.package.outputs.sha256 }}
           "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
+
+  sync-cnb:
+    name: Sync to CNB
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - name: Download installer
+        run: |
+          mkdir -p out
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern '*.exe' --dir out
+          ls -la out
+
+      - name: Create/update CNB release and upload asset
+        run: |
+          set -e
+          if [ -z "$CNB_TOKEN" ]; then
+            echo "::error::未配置 CNB_TOKEN（GitHub 仓库 Secrets），无法同步 CNB Release"
+            exit 1
+          fi
+          API="https://api.cnb.cool/InspireWorks/InspireCameraTools"
+          AUTH=(-H "Authorization: Bearer $CNB_TOKEN" -H "Accept: application/vnd.cnb.api+json")
+          BODY=$(gh release view "$TAG" --repo "${{ github.repository }}" --json body -q .body)
+          REL=$(curl -sS "${AUTH[@]}" "$API/-/releases?page=1&page_size=50")
+          ID=$(echo "$REL" | jq -r --arg tag "$TAG" '.[]? | select(.tag_name==$tag) | .id' | head -1)
+          if [ -z "$ID" ]; then
+            PAYLOAD=$(jq -n --arg tag "$TAG" --arg body "$BODY" \
+              '{tag_name:$tag,name:$tag,body:$body,draft:false,prerelease:false,make_latest:"true"}')
+            ID=$(curl -sS -X POST "${AUTH[@]}" -H "Content-Type: application/json" -d "$PAYLOAD" "$API/-/releases" | jq -r .id)
+          else
+            PAYLOAD=$(jq -n --arg body "$BODY" '{body:$body}')
+            curl -sS -X PATCH "${AUTH[@]}" -H "Content-Type: application/json" -d "$PAYLOAD" "$API/-/releases/$ID" >/dev/null
+          fi
+          FILE=$(ls out/*.exe | head -1)
+          NAME=$(basename "$FILE")
+          SIZE=$(stat -c%s "$FILE")
+          UP=$(jq -n --arg n "$NAME" --argjson s "$SIZE" '{asset_name:$n,size:$s,overwrite:true,ttl:0}' \
+            | curl -sS -X POST "${AUTH[@]}" -H "Content-Type: application/json" -d @- "$API/-/releases/$ID/asset-upload-url")
+          URL=$(echo "$UP" | jq -r .upload_url)
+          VERIFY=$(echo "$UP" | jq -r .verify_url)
+          curl -sS -X PUT -H "Content-Type: application/octet-stream" --data-binary "@$FILE" "$URL"
+          curl -sS -X POST "${AUTH[@]}" "$VERIFY" >/dev/null
+          echo "CNB release synced: $TAG / $NAME"
+
   publish-cloud:
     name: Publish to 亿方智云
-    needs: build
+    needs: [build, sync-cnb]
     uses: ./.github/workflows/cloud-publish.yml
     with:
       tag: ${{ needs.build.outputs.tag }}
