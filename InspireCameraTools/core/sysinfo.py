@@ -437,8 +437,68 @@ def detect_install_dir() -> str | None:
     return dirs[0] if dirs else None
 
 
+_TH32CS_SNAPPROCESS = 0x00000002
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.c_size_t),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", wintypes.LONG),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * 260),
+    ]
+
+
+def list_processes() -> list[tuple[str, int]]:
+    """用 Toolhelp32 快照枚举进程（毫秒级，避免每次触发都启动 tasklist）。"""
+    if os.name != "nt":
+        return []
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
+    kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(_PROCESSENTRY32W))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(_TH32CS_SNAPPROCESS, 0)
+    if not snapshot or snapshot == ctypes.c_void_p(-1).value:
+        return []
+    result: list[tuple[str, int]] = []
+    try:
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        if not kernel32.Process32FirstW(snapshot, ctypes.byref(entry)):
+            return []
+        while True:
+            result.append((str(entry.szExeFile), int(entry.th32ProcessID)))
+            if not kernel32.Process32NextW(snapshot, ctypes.byref(entry)):
+                break
+    finally:
+        kernel32.CloseHandle(snapshot)
+    return result
+
+
+def find_process_pids(name: str) -> list[int]:
+    target = name.lower()
+    return [pid for exe, pid in list_processes() if exe.lower() == target]
+
+
 def find_easicamera_processes() -> list[str]:
-    """检测正在运行的 EasiCamera 相关进程（返回进程名列表）。"""
+    """检测正在运行的 EasiCamera 相关进程（快照优先，失败回退 tasklist）。"""
+    try:
+        names = [name for name, _pid in list_processes()]
+        found = [target for target in CAMERA_PROCESSES if any(target.lower() == name.lower() for name in names)]
+        if found:
+            return found
+        if names:
+            return []
+    except Exception:  # noqa: BLE001
+        pass
     try:
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         completed = subprocess.run(
@@ -451,9 +511,8 @@ def find_easicamera_processes() -> list[str]:
             creationflags=flags,
         )
         output = (completed.stdout or "").lower()
-        running = [name for name in CAMERA_PROCESSES if name.lower() in output]
-        return running
-    except Exception as exc:  # noqa: BLE001 - 进程检测失败按未运行处理
+        return [name for name in CAMERA_PROCESSES if name.lower() in output]
+    except Exception as exc:  # noqa: BLE001
         log.debug("进程检测失败：%s", exc)
         return []
 
