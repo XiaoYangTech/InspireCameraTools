@@ -82,7 +82,7 @@ class CameraPage(BasePage):
         card = common.Card(
             self.body,
             title="开关与目标按键",
-            subtitle="设置会自动保存；开机自启通过 HKCU Run 注册，命令带 --background 参数",
+            subtitle="设置会自动保存；关闭窗口会隐藏到系统托盘，一键相机继续监听",
             icon="camera",
         )
         card.grid(row=0, column=0, sticky="ew", pady=(0, theme.px(12)))
@@ -470,7 +470,7 @@ class CameraPage(BasePage):
         log.info("灯键触发：%s", frame.description)
         result: capture_trigger.TriggerResult
         try:
-            result = remote_key.trigger_capture(confirm_timeout=0.8)
+            result = remote_key.trigger_capture(confirm_timeout=0.5, state=self._remote_state)
             log.info(
                 "拍照结果：ok=%s method=%s message=%s 用时 %.2fs",
                 result.ok, result.method, result.message, time.monotonic() - started,

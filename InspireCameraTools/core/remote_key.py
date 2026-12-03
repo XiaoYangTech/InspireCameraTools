@@ -677,9 +677,11 @@ def _candidate_pairs(devices: list[hid.HidDeviceInfo], business_path: str = "") 
     return pairs
 
 
-def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.8, confirm: bool = True) -> capture_trigger.TriggerResult:
+def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.5, confirm: bool = True,
+                    state: RemoteKeyState | None = None) -> capture_trigger.TriggerResult:
     """通过 EasiCamera 内部通道模拟机身拍照键（Key5），并确认照片真的落盘。"""
-    state = detect()
+    if state is None:
+        state = detect()
     log.info(
         "Key5 触发：state=%s ready=%s running=%s pending=%s 补丁点=%s",
         state.state, state.ready, state.running, state.pending_restart, state.patch_points_text,
@@ -742,7 +744,7 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.8, 
         # 首次按灯键时 EasiCamera 可能还在初始化，再补发一次（仍只拍一张）
         log.info("首次未确认到照片，补发一次通用拍照桥 Key5")
         capture_trigger.remoting_notify(3921, 8183, "Key5", timeout=timeout or capture_trigger.DEFAULT_TIMEOUT)
-        photo = wait_for_new_photo(before, 0.5, fast=True)
+        photo = wait_for_new_photo(before, 0.4, fast=True)
     log.info("Key5 落盘确认：%s（等待 %.1fs）", photo or "未发现新照片", confirm_timeout)
     if confirm and not photo:
         return capture_trigger.TriggerResult(

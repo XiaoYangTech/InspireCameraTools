@@ -98,6 +98,8 @@ class MainWindow(tb.Window):
         self._pages: dict[str, object] = {}
         self._current_key: str | None = None
         self._closing = False
+        self._allow_exit = False
+        self._tray_icon = None
         self._status_reset_job: str | None = None
         self._window_icon = None
 
@@ -106,6 +108,7 @@ class MainWindow(tb.Window):
         # 主线程提前创建公共 UI 分发器（后台线程回调统一走它）
         common.ensure_ui_dispatcher(self)
         self._build_ui()
+        self._setup_tray()
         self._resume_camera_if_needed()
         # 亿方智云：启动弹窗公告 / 手动更新检查 / 匿名上报（后台线程，失败静默）
         self._cloud_ping: cloud.PingLoop | None = None
@@ -374,8 +377,66 @@ class MainWindow(tb.Window):
         except Exception:  # noqa: BLE001 - 自动恢复失败不能影响启动
             log.exception("一键相机自动恢复失败")
 
+    def _setup_tray(self) -> None:
+        """创建系统托盘图标；关闭窗口时隐藏到托盘而不是退出。"""
+        if self._smoke_test:
+            return
+        try:
+            import pystray
+            from PIL import Image
+        except Exception:  # noqa: BLE001 - 缺少依赖时退回普通关闭
+            log.warning("pystray 不可用，关闭窗口将直接退出", exc_info=True)
+            return
+        try:
+            image = Image.open(theme.icon_path("logo")).convert("RGBA")
+            image = image.resize((64, 64), Image.LANCZOS)
+            menu = pystray.Menu(
+                pystray.MenuItem("显示主窗口", self._tray_show, default=True),
+                pystray.MenuItem("退出", self._tray_exit),
+            )
+            self._tray_icon = pystray.Icon("InspireCameraTools", image, APP_TITLE, menu)
+            threading.Thread(target=self._tray_icon.run, name="tray-icon", daemon=True).start()
+            log.info("系统托盘已就绪")
+        except Exception:  # noqa: BLE001
+            self._tray_icon = None
+            log.warning("系统托盘创建失败，关闭窗口将直接退出", exc_info=True)
+
+    def _tray_show(self, icon=None, item=None) -> None:
+        common.post_ui(self, self._show_from_tray)
+
+    def _tray_exit(self, icon=None, item=None) -> None:
+        common.post_ui(self, self._exit_from_tray)
+
+    def _show_from_tray(self) -> None:
+        try:
+            self.deiconify()
+            self.state("normal")
+            self.lift()
+            self.focus_force()
+        except tk.TclError:
+            pass
+
+    def _exit_from_tray(self) -> None:
+        self._allow_exit = True
+        self._on_close()
+
+    def _hide_to_tray(self) -> None:
+        try:
+            self.withdraw()
+        except tk.TclError:
+            pass
+        try:
+            if self._tray_icon is not None:
+                self._tray_icon.notify("一键相机会继续在后台监听，双击托盘图标可恢复窗口", APP_TITLE)
+        except Exception:  # noqa: BLE001
+            pass
+        log.info("主窗口已隐藏到系统托盘")
+
     def _enter_background(self) -> None:
-        """--background 模式：最小化到任务栏后台运行。"""
+        """--background 模式：隐藏到系统托盘后台运行。"""
+        if self._tray_icon is not None:
+            self._hide_to_tray()
+            return
         try:
             self.iconify()
             self.set_status("已最小化到后台运行（一键相机会继续监听）", "info", 5000)
@@ -593,7 +654,15 @@ class MainWindow(tb.Window):
     def _on_close(self) -> None:
         if self._closing:
             return
+        if not self._allow_exit and not self._smoke_test and self._tray_icon is not None:
+            self._hide_to_tray()
+            return
         self._closing = True
+        try:
+            if self._tray_icon is not None:
+                self._tray_icon.stop()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             if self._cloud_ping is not None:
                 self._cloud_ping.stop()
