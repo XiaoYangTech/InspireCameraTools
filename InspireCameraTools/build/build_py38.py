@@ -156,6 +156,8 @@ def build(console: bool = False) -> int:
         # ttkbootstrap 部分主题/资源为动态加载
         "--collect-data",
         "ttkbootstrap",
+        "--collect-submodules",
+        "pystray",
         # Pillow 在 Tk 场景下的隐藏依赖
         "--hidden-import",
         "PIL._tkinter_finder",

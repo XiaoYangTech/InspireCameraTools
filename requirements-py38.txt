@@ -9,6 +9,7 @@
 
 ttkbootstrap==1.10.1   # 界面主题框架；1.10.x 是仍支持 Py3.8 的稳定线（bootstrap-light 由程序动态注册）
 requests==2.31.0       # 历史版本 API / 文件下载；2.31 是 Py3.7+ 通吃的稳妥版本
+pystray==0.19.5       # 关闭窗口后最小化到系统托盘，后台继续监听一键相机
 Pillow==9.5.0          # 图标资源加载 / 缩放；9.5.0 提供 cp38-win_amd64 轮子
 
 # 打包工具（仅在执行 InspireCameraTools/build/build_py38.py 时需要）
