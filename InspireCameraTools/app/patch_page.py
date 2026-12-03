@@ -1,4 +1,4 @@
-"""一键补丁页：检测 EasiCamera 版本、选择功能、应用/恢复字节级补丁。
+"""一键补丁页：按当前文件检测功能可用性、选择功能、应用/恢复字节级补丁。
 
 引擎接口见 ``analysis/CONTRACT.md`` §3.3（core.patch_engine，patch-core 实现）。
 本页对引擎做延迟导入：引擎文件缺失/导入异常时优雅降级为「补丁引擎未就绪」，
@@ -160,7 +160,7 @@ class PatchPage(BasePage):
     """一键补丁页面。"""
 
     title = "一键补丁"
-    subtitle = "检测 EasiCamera 版本，勾选功能后一键应用字节级补丁（应用前请先关闭 EasiCamera）"
+    subtitle = "按当前文件逐项检测功能可用性，勾选后一键应用字节级补丁（应用前请先关闭 EasiCamera）"
     icon = "patch"
 
     def __init__(self, master: tk.Misc, app) -> None:
@@ -201,7 +201,7 @@ class PatchPage(BasePage):
     # ---------- 目录 / 版本卡片 ----------
     def _build_directory_card(self, parent: tk.Misc) -> None:
         card = common.Card(
-            parent, title="安装目录与版本", subtitle="自动探测 EasiCamera 的 Main 目录，也可手动指定", icon="patch"
+            parent, title="安装目录与功能检测", subtitle="自动探测 EasiCamera 的 Main 目录，按当前文件判断功能可用性", icon="patch"
         )
         card.pack(fill="x", pady=(0, theme.px(12)))
 
@@ -273,7 +273,7 @@ class PatchPage(BasePage):
         self._features_card = common.Card(
             parent,
             title="功能列表",
-            subtitle="勾选需要应用的功能；灰色项表示该版本不支持或已打过补丁",
+            subtitle="勾选需要应用的功能；灰色项表示当前文件未匹配到补丁点或已打过补丁",
             icon="settings",
             padding=theme.px(14),
         )
@@ -301,7 +301,7 @@ class PatchPage(BasePage):
             self._create_feature_row(index, feature)
         self._feature_hint = tk.Label(
             self._features_card.body,
-            text="鼠标悬停可查看功能说明；灰色项表示当前版本不可用或已打补丁",
+            text="鼠标悬停可查看功能说明；灰色项表示当前文件不可用或已打补丁",
             bg=theme.WHITE,
             fg=theme.MUTED,
             font=theme.font(10),
@@ -508,8 +508,7 @@ class PatchPage(BasePage):
             import core.patch_engine as engine
 
             required = (
-                "detect_version",
-                "list_features",
+                "list_current_features",
                 "apply_patches",
                 "restore_backup",
                 "find_main_dir",
@@ -536,7 +535,7 @@ class PatchPage(BasePage):
         )
         self._engine_banner.pack(fill="x", pady=(theme.px(10), 0))
         self._version_badge.set("引擎未就绪", "warning")
-        self._version_label.configure(text="补丁引擎未就绪，无法检测版本", fg=theme.WARNING)
+        self._version_label.configure(text="补丁引擎未就绪，无法检测功能可用性", fg=theme.WARNING)
         for row in self._rows.values():
             row["check"].configure(state="disabled")
             row["badge"].set("不可用", "secondary")
@@ -567,16 +566,7 @@ class PatchPage(BasePage):
                     data["errors"].append("未自动检测到 EasiCamera 安装目录，请手动选择 Main 目录。")
                     return data
                 data["main_dir"] = resolved
-                detected = engine.detect_version(resolved)
-                data["detected"] = detected
-                if detected is None:
-                    data["errors"].append("无法识别该目录下的 EasiCamera 版本（该版本尚未逆向，或文件结构不匹配；不是版本黑名单，不会改动任何文件）。")
-                    return data
-                version = getattr(detected, "version", "")
-                try:
-                    avail_list = engine.list_features(version, resolved)
-                except TypeError:
-                    avail_list = engine.list_features(version)
+                avail_list = engine.list_current_features(resolved)
                 data["availabilities"] = {item.feature.id: item for item in avail_list}
                 data["backups"] = self._list_backups(resolved)
             except Exception as exc:  # noqa: BLE001 - 检测失败友好提示
@@ -644,29 +634,16 @@ class PatchPage(BasePage):
                 self._log.log("提示：可在上方手动选择 EasiCamera 的 Main 目录。", "muted")
             self.set_status("未检测到 EasiCamera 安装目录", "warning", 5000)
             return
-        if detected is None:
-            self._detected = None
-            self._version_badge.set("未识别", "danger")
-            self._version_label.configure(text=f"已选择：{main_dir}", fg=theme.TEXT)
-            self._reset_rows("该版本暂无补丁规则")
-            self._log.log(f"无法识别版本：{main_dir}", "error")
-            for message in data.get("errors") or []:
-                self._log.log(message, "muted")
-            self.set_status("无法识别 EasiCamera 版本", "warning", 5000)
-            return
-
-        self._detected = detected
-        version_text = getattr(detected, "display_name", None) or getattr(detected, "version", "未知")
-        matched = getattr(detected, "matched_files", None) or {}
-        self._version_badge.set("已识别", "success")
+        self._detected = True
+        self._version_badge.set("已检测", "success")
         self._version_label.configure(
-            text=f"版本 {version_text} · 目录 {main_dir} · 指纹匹配 {len(matched)} 个文件",
+            text=f"当前目录：{main_dir} · 按文件字节逐项检测功能可用性",
             fg=theme.TEXT,
         )
-        self._log.log(f"检测完成：{version_text}（{main_dir}）", "success")
+        self._log.log(f"功能检测完成：{main_dir}", "success")
         self._apply_availabilities(data.get("availabilities") or {})
         self._update_backup_label()
-        self.set_status(f"检测完成：{version_text}", "success", 3000)
+        self.set_status("功能可用性检测完成", "success", 3000)
 
     def _detection_error(self, exc: BaseException) -> None:
         self._set_busy(False)
@@ -692,7 +669,7 @@ class PatchPage(BasePage):
                 row["var"].set(False)
                 row["check"].configure(state="disabled")
                 row["badge"].set("不适用", "secondary")
-                row["reason"] = "该功能不适用于当前版本"
+                row["reason"] = "当前文件未匹配到该功能的补丁点"
                 continue
             already = bool(getattr(availability, "already_patched", False))
             available = bool(getattr(availability, "available", False))
@@ -706,7 +683,7 @@ class PatchPage(BasePage):
                 row["var"].set(False)
                 row["check"].configure(state="disabled")
                 row["badge"].set("不可用", "secondary")
-                row["reason"] = reason or "当前版本不可用"
+                row["reason"] = reason or "当前文件不可用"
             else:
                 row["check"].configure(state="normal")
                 row["badge"].set("可应用", "info")
@@ -715,7 +692,7 @@ class PatchPage(BasePage):
         self._update_count()
 
     def _notify_missing_rules(self, availabilities: dict[str, Any]) -> None:
-        """提示“该版本缺少哪些功能的规则”，方便用户理解置灰原因。"""
+        """提示“当前文件缺少哪些功能的补丁点”，方便用户理解置灰原因。"""
         if not availabilities:
             return
         missing = [fid for fid, avail in availabilities.items() if not getattr(avail, "available", False)]
@@ -725,7 +702,7 @@ class PatchPage(BasePage):
         for fid in missing:
             feature = getattr(availabilities.get(fid), "feature", None)
             names.append(getattr(feature, "name", fid))
-        self._log.log(f"当前版本不可用功能（{len(names)} 项）：{'；'.join(names)}", "muted")
+        self._log.log(f"当前文件未匹配功能（{len(names)} 项）：{'；'.join(names)}", "muted")
 
     # ------------------------------------------------------------------
     # 选择交互
