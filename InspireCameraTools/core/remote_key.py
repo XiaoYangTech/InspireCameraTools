@@ -145,7 +145,11 @@ _FILETIME_EPOCH_OFFSET = 116444736000000000  # 1601-01-01 -> 1970-01-01（100ns�
 
 
 def _list_pids(name: str = "EasiCamera.exe") -> list[int]:
-    """通过 tasklist 取进程 PID 列表（失败返回空）。"""
+    """取进程 PID 列表（Toolhelp32 快照，失败回退 tasklist）。"""
+    try:
+        return sysinfo.find_process_pids(name)
+    except Exception:  # noqa: BLE001
+        pass
     import subprocess
 
     try:
