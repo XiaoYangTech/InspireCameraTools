@@ -1,8 +1,8 @@
-# v1.0.3「普九」— 亿方展台管家（InspireCameraTools）
+# v1.0.2「义务教育」— 亿方展台管家（InspireCameraTools）
 
-> 1990 年代到 2000 年代，"普九"把"基本普及九年义务教育"从口号变成普遍事实：不是喊出来的，
-> 是一所学校一所学校、一个孩子一个孩子落实出来的。本版补的也是这种基础问题——EasiCamera
-> 明明开着却提示没开、打补丁/恢复补丁不自动结束进程；同时保留 1.0.2 的托盘后台与拍照提速。
+> 1986 年《义务教育法》把"每个孩子都要上学"从愿望变成制度：不是靠临时补丁，而是把规则立起来。
+> 本版把一键相机的使用规则补完整——关窗口不再等于退出，程序藏到系统托盘继续监听；单击/双击
+> 按你的习惯来；EasiCamera 明明开着不会再误报未运行；打补丁/恢复补丁都会自动结束进程。
 > 开发代号主题（中国教育发展之路）与取用规则见 [AGENTS.md](AGENTS.md)。
 
 > 亿方展台管家（InspireCameraTools）是希沃视频展台（EasiCamera）的辅助工具箱。
@@ -11,42 +11,53 @@
 
 ## 一个安装包，Windows x64
 
-- 唯一安装包：`InspireCameraTools-1.0.3-Setup.exe`
+- 唯一安装包：`InspireCameraTools-1.0.2-Setup.exe`
 - 构建链：**Python 3.8.10 x64 + PyInstaller 5.13.2**，产物自带运行时，目标机无需安装 Python
 - **不按系统版本拆分兼容包**：只提供通用 Windows x64 安装包
 - 安装包：NSIS，per-machine，需要管理员权限（一次 UAC）；默认安装目录
   `C:\Program Files\InspireWorks\InspireCameraTools`，安装时可更改；带桌面/开始菜单快捷方式与标准卸载项
-- 静默安装：`InspireCameraTools-1.0.3-Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）
+- 静默安装：`InspireCameraTools-1.0.2-Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）
 
 ## 本次更新
 
+### 关闭窗口后继续在托盘运行
+
+- 点窗口右上角关闭不再退出，而是**隐藏到系统托盘**；一键相机、HID 监听、云端上报继续运行。
+- 托盘图标双击恢复主窗口；右键菜单有「显示主窗口」和「退出」。
+- `--background` 开机自启模式也改为隐藏到托盘，真正后台运行。
+
 ### 修复「EasiCamera 已打开却提示未运行」
 
-- 1.0.2 为了提速，触发时复用了页面打开时缓存的补丁状态；如果 EasiCamera 是在那之后才打开的，
-  缓存里的 `running=false` 就会误报"EasiCamera 未运行"。
-- 1.0.3 每次按灯键前重新查询 `EasiCamera.exe` 进程和启动时间，再决定是否可触发；缓存只用于
-  补丁偏移/桥状态，不再用于"是否在运行"。
+- 触发时不再复用页面缓存的 `running=false`；每次按灯键前重新查询 `EasiCamera.exe` 进程和启动时间，
+  缓存只用于补丁偏移/桥状态。
+- 打补丁/恢复补丁时也会刷新状态，不会再出现“明明开着说没开”。
 
-### 打补丁 / 恢复补丁都会自动结束进程
+### 打补丁 / 恢复补丁自动结束进程
 
-- 启用/修复补丁：确认后自动结束正在运行的 `EasiCamera.exe` 与 `EasiCameraGuardian.exe`，
-  不再弹第二次确认框；
-- 恢复原版：同样先自动结束这两个进程，再恢复文件，避免"文件被占用"或"恢复后没重启"。
-- 结束进程前的主确认框会明确提示"未保存的批注会丢失"。
+- 启用/修复补丁：确认后自动结束 `EasiCamera.exe` 与 `EasiCameraGuardian.exe`，不再二次确认；
+- 恢复原版：同样先自动结束这两个进程，再恢复文件；
+- 没有运行则直接跳过；主确认框会提示未保存的批注会丢失。
 
-### 保留 1.0.2 的后台与速度改进
+### 拍照响应更快
 
-- 关闭窗口隐藏到系统托盘，一键相机继续监听；托盘双击恢复、右键退出；
-- 触发复用补丁状态（省约 0.4 秒 DLL 解析）、确认 0.5 秒、补发 0.4 秒、`DispatcherPriority.Send`；
-- 单击/双击触发方式可选；
-- 通用拍照桥、云端版本上报、CNB 更新页、精简安装目录均保留。
+- 复用已检测的补丁状态，省去每次约 0.4 秒的 DLL 解析；
+- 照片确认 0.5 秒、失败补发 0.4 秒，照片目录只扫根目录 + 当天目录；
+- `CaptureBridge` 用 `DispatcherPriority.Send` 投递；
+- 防抖默认 250ms，单击/双击触发可选。
+
+### 继承 v1.0.1
+
+- 通用拍照桥 `CaptureBridge`，不依赖相机型号/HID/UI 自动化；
+- 云端 `client_ping` 上报软件版本；
+- 下载页与客户端更新页统一指向 CNB Releases；
+- 安装目录已精简 Tcl 语言/时区数据与未使用依赖。
 
 ## 安装与校验
 
 | 项目 | 值 |
 | --- | --- |
-| 安装包 | `InspireCameraTools-1.0.3-Setup.exe` |
-| 大小 / SHA-256 | 见本 Release 的资产详情（GitHub digest，CNB 同文件） |
+| 安装包 | `InspireCameraTools-1.0.2-Setup.exe` |
+| 大小 / SHA-256 | 见安装包实际文件 |
 | 默认安装目录 | `C:\Program Files\InspireWorks\InspireCameraTools` |
 | 卸载 | 「应用和功能」标准卸载项；不删除 `%APPDATA%\InspireCameraTools` 配置与日志 |
 
