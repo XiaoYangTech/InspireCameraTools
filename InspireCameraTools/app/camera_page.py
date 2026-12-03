@@ -585,27 +585,12 @@ class CameraPage(BasePage):
             self, "应用机身拍照键补丁需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
         ):
             return
-        running = sysinfo.find_easicamera_processes()
-        if running:
-            if not common.ask_yes_no(
-                self,
-                "结束 EasiCamera 后打补丁",
-                "检测到 EasiCamera 相关进程：" + "、".join(running) + "\n\n"
-                "将强制结束它们再写入补丁（未保存的批注会丢失）。继续？",
-            ):
-                try:
-                    self._remote_patch_button.configure(state="normal")
-                except tk.TclError:
-                    pass
-                return
-            ok, detail = sysinfo.terminate_easicamera()
-            self._log.log(detail if ok else f"结束 EasiCamera 失败：{detail}", "info" if ok else "error")
-            if not ok:
-                try:
-                    self._remote_patch_button.configure(state="normal")
-                except tk.TclError:
-                    pass
-                return
+        if not self._end_easicamera_if_running():
+            try:
+                self._remote_patch_button.configure(state="normal")
+            except tk.TclError:
+                pass
+            return
         self._log.log("正在应用机身拍照键补丁…", "info")
 
         def _worker() -> None:
@@ -642,11 +627,22 @@ class CameraPage(BasePage):
 
         threading.Thread(target=_worker, name="remote-key-apply", daemon=True).start()
 
+    def _end_easicamera_if_running(self) -> bool:
+        """自动结束 EasiCamera/Guardian；没有运行直接返回 True。"""
+        names = sysinfo.find_easicamera_processes()
+        if not names:
+            return True
+        self._log.log("检测到 " + "、".join(names) + "，正在自动结束…", "info")
+        ok, detail = sysinfo.terminate_easicamera()
+        self._log.log(detail if ok else f"结束 EasiCamera 失败：{detail}", "info" if ok else "error")
+        return ok
+
     def _on_remote_restore_click(self) -> None:
         if not common.ask_yes_no(
             self,
             "恢复原版通信与业务模块",
             "将把 EasiCamera.Communication.dll 与 EasiCamera.Business.dll 恢复为原版（同样自动备份当前文件）。\n"
+            "如果 EasiCamera 正在运行，会先自动结束 EasiCamera 与 Guardian（未保存的批注会丢失）。\n"
             "恢复后通用拍照桥会被移除，需要重启 EasiCamera 生效。\n\n继续？",
         ):
             return
@@ -657,6 +653,12 @@ class CameraPage(BasePage):
         if not common.require_admin(
             self, "恢复 Communication.dll / Business.dll 需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]
         ):
+            return
+        if not self._end_easicamera_if_running():
+            try:
+                self._remote_restore_button.configure(state="normal")
+            except tk.TclError:
+                pass
             return
         self._log.log("正在恢复原版 Communication.dll 与 Business.dll…", "info")
 

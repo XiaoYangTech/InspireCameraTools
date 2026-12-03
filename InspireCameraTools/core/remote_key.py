@@ -677,11 +677,33 @@ def _candidate_pairs(devices: list[hid.HidDeviceInfo], business_path: str = "") 
     return pairs
 
 
+def refresh_runtime_state(state: RemoteKeyState) -> RemoteKeyState:
+    """刷新运行状态（页面缓存可能早于 EasiCamera 启动，必须每次触发前重查进程）。"""
+    names = sysinfo.find_easicamera_processes()
+    running = "EasiCamera.exe" in names
+    state.running = running
+    starts = process_start_times("EasiCamera.exe") if running else []
+    state.process_start = max(starts) if starts else None
+    if not running:
+        state.pending_restart = False
+        state.ready = False
+        return state
+    if state.patch_ts and state.process_start and state.process_start < state.patch_ts - 2:
+        state.pending_restart = True
+        state.ready = False
+    else:
+        state.pending_restart = False
+        state.ready = bool(state.state == "patched")
+    return state
+
+
 def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.5, confirm: bool = True,
                     state: RemoteKeyState | None = None) -> capture_trigger.TriggerResult:
     """通过 EasiCamera 内部通道模拟机身拍照键（Key5），并确认照片真的落盘。"""
     if state is None:
         state = detect()
+    else:
+        state = refresh_runtime_state(state)
     log.info(
         "Key5 触发：state=%s ready=%s running=%s pending=%s 补丁点=%s",
         state.state, state.ready, state.running, state.pending_restart, state.patch_points_text,
