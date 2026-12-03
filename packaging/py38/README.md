@@ -1,12 +1,12 @@
 # Windows x64 发布打包链（Python 3.8.10 x64）
 
-本目录记录「亿方展台管家（InspireCameraTools）1.0.3」官方 **Windows x64 安装包**的构建链：
+本目录记录「亿方展台管家（InspireCameraTools）1.0.2」官方 **Windows x64 安装包**的构建链：
 解释器、依赖钉版、打包脚本、验证方式与发布命令。
 
 - 解释器：**Python 3.8.10 (64-bit, MSC v.1928)**
 - 打包器：**PyInstaller 5.13.2**（固定版本，兼容 Python 3.8）
 - 安装器：**NSIS 3.11**（`build/installer.nsi`，per-machine + `RequestExecutionLevel admin`）
-- 产物：`release/InspireCameraTools-1.0.3-Setup.exe`（Windows x64）
+- 产物：`release/InspireCameraTools-1.0.2-Setup.exe`（Windows x64）
 
 ## 1. 安装 Python 3.8.10 x64
 
@@ -53,7 +53,7 @@ D:\tools\python38\python.exe build\build_py38.py
 python build\build_installer.py --source InspireCameraTools\build\py38_dist\InspireCameraTools
 ```
 
-产物：`release/InspireCameraTools-1.0.3-Setup.exe`（默认名；允许 `--out-name` 覆盖）。
+产物：`release/InspireCameraTools-1.0.2-Setup.exe`（默认名；允许 `--out-name` 覆盖）。
 安装目录、per-machine/UAC、快捷方式与卸载项由 `build/installer.nsi` 固定。
 
 `build_py38.py` 打包完成后会把 UCRT（`ucrtbase.dll` + `api-ms-win-crt-*.dll`）复制进产物目录：

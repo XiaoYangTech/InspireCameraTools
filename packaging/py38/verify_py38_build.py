@@ -14,7 +14,7 @@
     D:\\tools\\python38\\python.exe packaging\\py38\\verify_py38_build.py
     D:\\tools\\python38\\python.exe packaging\\py38\\verify_py38_build.py \\
         --app InspireCameraTools/build/py38_dist/InspireCameraTools/InspireCameraTools.exe \\
-        --installer release/InspireCameraTools-1.0.3-Setup.exe
+        --installer release/InspireCameraTools-1.0.2-Setup.exe
 
 退出码：0 全部通过；1 有 FAIL。
 """
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--installer",
-        default=str(ROOT / "release" / "InspireCameraTools-1.0.3-Setup.exe"),
+        default=str(ROOT / "release" / "InspireCameraTools-1.0.2-Setup.exe"),
         help="Windows x64 安装包",
     )
     args = parser.parse_args(argv)
