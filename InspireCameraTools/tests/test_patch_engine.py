@@ -249,7 +249,7 @@ class TestPlan(FakeRuleTestCase):
         by_id = {item.feature.id: item for item in items}
         self.assertTrue(by_id["remove_ocr"].available)
         self.assertFalse(by_id["force_scan"].available)
-        self.assertIn("合成规则未提供", by_id["force_scan"].reason)
+        self.assertIn("未匹配到", by_id["force_scan"].reason)
         self.assertEqual(len(by_id["remove_ocr"].ops), 1)
         self.assertEqual(by_id["remove_ocr"].ops[0]["file"], "FakeA.dll")
 
@@ -334,7 +334,7 @@ class TestApplyRestore(FakeRuleTestCase):
 
     def test_byte_mismatch_writes_nothing(self) -> None:
         broken = bytearray(FAKE_A)
-        broken[0x12] ^= 0xFF  # 破坏 remove_ocr 目标区域
+        broken[0x20] ^= 0xFF  # 破坏 hide_login 目标区域
         self.write("FakeA.dll", bytes(broken))
         backup_root = os.path.join(self.tmp_dir, "backup-root")
         result = engine.apply_patches(self.main_dir, ["hide_login"], backup_root=backup_root)

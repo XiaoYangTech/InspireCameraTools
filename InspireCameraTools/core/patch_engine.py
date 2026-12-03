@@ -905,25 +905,69 @@ def _unavailable_reason(rule: Mapping, feature_id: str) -> str:
     return "该版本未提供此功能"
 
 
+def _feature_match(main_dir: str, feature_id: str,
+                   cache: Optional[dict[str, bytes]] = None) -> Optional[tuple[dict, list[_Op], str]]:
+    """在当前文件上逐条规则试匹配某功能；返回（规则, ops, 状态）或 None。"""
+    for _version, rule in _all_rules().items():
+        if feature_id not in (rule.get("features") or {}):
+            continue
+        try:
+            ops = _parse_feature_ops(rule, feature_id)
+        except RuleError:
+            continue
+        state, _detail = _read_feature_state(main_dir, ops, cache)
+        if state in ("clean", "mixed", "patched"):
+            return rule, ops, state
+    return None
+
+
+def list_current_features(main_dir: str) -> list[FeatureAvailability]:
+    """不识别版本，直接按当前文件字节判断每个功能能不能用。"""
+    absolute = _normalize_dir(main_dir)
+    cache: dict[str, bytes] = {}
+    result: list[FeatureAvailability] = []
+    for feature in FEATURES:
+        available = False
+        already = False
+        reason: Optional[str] = None
+        if absolute is None:
+            reason = "安装目录无效或不存在"
+        else:
+            match = _feature_match(absolute, feature.id, cache)
+            if match is None:
+                reason = "当前 EasiCamera 文件未匹配到该功能的补丁点（版本差异或文件已被其它工具修改）"
+            else:
+                _rule, _ops, state = match
+                available = True
+                already = state == "patched"
+                if already:
+                    reason = "已应用（无需重复补丁）"
+                elif state == "mixed":
+                    reason = "部分已应用，将补齐剩余字节"
+                else:
+                    reason = "当前文件可补丁"
+        result.append(
+            FeatureAvailability(
+                feature=feature,
+                available=available,
+                reason=reason,
+                already_patched=already,
+            )
+        )
+    return result
+
+
 def is_patched(main_dir: str) -> dict[str, bool]:
-    """返回 ``{feature_id: 是否已应用}``；未安装/未识别时全部 False。"""
+    """按当前文件字节返回 ``{feature_id: 是否已应用}``。"""
     result: dict[str, bool] = {feature_id: False for feature_id in FEATURE_IDS}
     absolute = _normalize_dir(main_dir)
     if absolute is None:
         return result
-    detected = detect_version(absolute)
-    if detected is None:
-        return result
     cache: dict[str, bytes] = {}
-    for feature_id, raw_ops in (detected.rule.get("features") or {}).items():
-        if feature_id not in result or not raw_ops:
-            continue
-        try:
-            ops = _parse_feature_ops(detected.rule, feature_id)
-        except RuleError:
-            continue
-        state, _detail = _read_feature_state(absolute, ops, cache)
-        result[feature_id] = state == "patched"
+    for feature in FEATURES:
+        match = _feature_match(absolute, feature.id, cache)
+        if match is not None:
+            result[feature.id] = match[2] == "patched"
     return result
 
 
@@ -993,62 +1037,46 @@ def _new_patch_plan_item(feature: Feature, available: bool,
 
 
 def plan(main_dir: str, feature_ids: Sequence[str]) -> list[PatchPlanItem]:
-    """dry-run：不写盘，返回每个功能的可用性与操作说明。"""
+    """dry-run：不识别版本，按当前文件逐项判断可用性并给出操作说明。"""
     ids = normalize_feature_ids(feature_ids)  # 未知 ID 抛 KeyError
     absolute = _normalize_dir(main_dir)
-    detected = detect_version(absolute) if absolute else None
-    if detected is None:
-        return [
-            _new_patch_plan_item(get_feature(feature_id), False, "未识别到 EasiCamera 版本（Main 目录不匹配任何规则指纹）")
-            for feature_id in ids
-        ]
-    rule = detected.rule
-    global_errors, per_feature_errors = _rule_errors_by_feature(rule)
-    features = rule.get("features") or {}
-    items: dict[str, PatchPlanItem] = {}
     cache: dict[str, bytes] = {}
+    items: dict[str, PatchPlanItem] = {}
+    matched_ops: dict[str, list[_Op]] = {}
     for feature_id in ids:
         feature = get_feature(feature_id)
-        raw_ops = features.get(feature_id)
-        if global_errors:
-            items[feature_id] = _new_patch_plan_item(feature, False, "规则文件无效：%s" % global_errors[0])
+        if absolute is None:
+            items[feature_id] = _new_patch_plan_item(feature, False, "安装目录无效或不存在")
             continue
-        if feature_id in per_feature_errors:
-            items[feature_id] = _new_patch_plan_item(feature, False, "规则文件无效：%s" % per_feature_errors[feature_id][0])
+        match = _feature_match(absolute, feature_id, cache)
+        if match is None:
+            items[feature_id] = _new_patch_plan_item(
+                feature, False, "当前 EasiCamera 文件未匹配到该功能的补丁点（版本差异或文件已被其它工具修改）"
+            )
             continue
-        if not raw_ops:
-            items[feature_id] = _new_patch_plan_item(feature, False, _unavailable_reason(rule, feature_id))
-            continue
-        try:
-            ops = _parse_feature_ops(rule, feature_id)
-        except RuleError as exc:
-            items[feature_id] = _new_patch_plan_item(feature, False, "规则文件无效：%s" % exc)
-            continue
-        state, detail = _read_feature_state(absolute, ops, cache)
-        if state == "patched":
-            items[feature_id] = _new_patch_plan_item(feature, True, "已应用（无需重复补丁）", True, ops)
-        elif state in ("clean", "mixed"):
-            items[feature_id] = _new_patch_plan_item(feature, True, None, False, ops)
-        else:
-            items[feature_id] = _new_patch_plan_item(feature, False, detail or "目标文件状态异常")
+        _rule, ops, state = match
+        already = state == "patched"
+        reason = "已应用（无需重复补丁）" if already else (
+            "部分已应用，将补齐剩余字节" if state == "mixed" else "当前文件可补丁"
+        )
+        items[feature_id] = _new_patch_plan_item(feature, True, reason, already, ops)
+        matched_ops[feature_id] = ops
 
-    # 检查所选功能之间的偏移重叠（同一文件）
-    pending_ids = [fid for fid in ids if items[fid].available and not items[fid].already_patched]
-    try:
-        grouped = _ops_by_file(rule, pending_ids)
-    except RuleError:
-        grouped = {}
-    overlap_messages = detect_overlaps(grouped)
-    if overlap_messages:
-        involved: set[str] = set()
-        for message in overlap_messages:
-            match = re.search(r"功能 ([a-z0-9_]+)", message)
-            if match:
-                involved.add(match.group(1))
-        for feature_id in involved:
-            if feature_id in items:
-                items[feature_id].available = False
-                items[feature_id].reason = overlap_messages[0]
+    # 功能间 op 重叠时，计划阶段就标记为不可用，避免应用到一半失败
+    merged: dict[str, list[_Op]] = {}
+    for feature_id, ops in matched_ops.items():
+        if not items[feature_id].available:
+            continue
+        for op in ops:
+            merged.setdefault(op.file, []).append(op)
+    for file_name, ops in merged.items():
+        ordered = sorted(ops, key=lambda op: op.offset)
+        for prev, cur in zip(ordered, ordered[1:]):
+            if prev.offset + prev.length > cur.offset:
+                for feature_id in (prev.feature_id, cur.feature_id):
+                    if feature_id in items and items[feature_id].available:
+                        items[feature_id].available = False
+                        items[feature_id].reason = "补丁范围与其它功能重叠，当前版本不能同时应用"
     return [items[feature_id] for feature_id in ids]
 
 
@@ -1121,36 +1149,21 @@ def apply_patches(main_dir: str, feature_ids: Sequence[str],
     if not ids:
         return PatchResult(False, "未选择任何功能")
 
-    detected = detect_version(absolute)
-    if detected is None:
-        return _apply_error(ids, "无法识别 EasiCamera 版本：Main 目录不匹配任何已安装规则指纹")
-    rule = detected.rule
-    rule_errors = validate_rule(rule)
-    if rule_errors:
-        return _apply_error(ids, "版本规则文件无效：%s" % "；".join(rule_errors[:3]))
-
-    # ---------- 1. 逐个功能做可用性 / 当前状态检查（不写盘） ----------
+    # ---------- 1. 逐功能按当前文件匹配补丁点（不识别版本） ----------
     cache: dict[str, bytes] = {}
     failed: list[tuple[str, str]] = []
     already_patched: list[str] = []
     pending: list[tuple[str, list[_Op]]] = []
-    features = rule.get("features") or {}
     for feature_id in ids:
-        if feature_id not in features:
-            failed.append((feature_id, _unavailable_reason(rule, feature_id)))
+        match = _feature_match(absolute, feature_id, cache)
+        if match is None:
+            failed.append((feature_id, "当前 EasiCamera 文件未匹配到该功能的补丁点"))
             continue
-        try:
-            ops = _parse_feature_ops(rule, feature_id)
-        except RuleError as exc:
-            failed.append((feature_id, "规则错误：%s" % exc))
-            continue
-        state, detail = _read_feature_state(absolute, ops, cache)
+        _rule, ops, state = match
         if state == "patched":
             already_patched.append(feature_id)
-        elif state in ("clean", "mixed"):
-            pending.append((feature_id, ops))
         else:
-            failed.append((feature_id, detail or "目标文件状态异常"))
+            pending.append((feature_id, ops))
 
     if failed:
         return PatchResult(
@@ -1173,7 +1186,10 @@ def apply_patches(main_dir: str, feature_ids: Sequence[str],
 
     # ---------- 2. 合并同文件 op + 重叠检查 ----------
     pending_ids = [feature_id for feature_id, _ in pending]
-    merged = _ops_by_file(rule, pending_ids)
+    merged: dict[str, list[_Op]] = {}
+    for _feature_id, ops in pending:
+        for op in ops:
+            merged.setdefault(op.file, []).append(op)
     overlap_errors = detect_overlaps(merged)
     if overlap_errors:
         return _apply_error(pending_ids, "补丁范围重叠：%s" % "；".join(overlap_errors))
@@ -1183,13 +1199,6 @@ def apply_patches(main_dir: str, feature_ids: Sequence[str],
         data_by_file = _read_ops_files(absolute, merged, cache)
     except PatchEngineError as exc:
         return _apply_error(pending_ids, str(exc))
-    for file_name, data in data_by_file.items():
-        if not _file_matches_original(data, rule, file_name):
-            return _apply_error(
-                pending_ids,
-                "文件指纹不匹配：%s 不是该版本原版文件，也未处于已知补丁状态（版本不符或已被其它程序修改）"
-                % file_name,
-            )
     op_errors: list[tuple[str, str]] = []
     for file_name, ops in merged.items():
         data = data_by_file[file_name]
@@ -1257,8 +1266,8 @@ def apply_patches(main_dir: str, feature_ids: Sequence[str],
         manifest = {
             "tool": "InspireCameraTools patch_engine",
             "created_at": _now_iso(),
-            "version": detected.version,
-            "display_name": detected.display_name,
+            "version": "auto",
+            "display_name": "当前安装（按文件字节检测）",
             "main_dir": absolute,
             "features": pending_ids,
             "files": {
