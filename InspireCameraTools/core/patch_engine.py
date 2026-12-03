@@ -38,6 +38,7 @@ import traceback
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Optional, Sequence
 
+from . import dotnet_meta
 from .features import (
     FEATURES,
     FEATURE_IDS,
@@ -479,6 +480,19 @@ def _revert_known_patches(data: bytes, ops: Sequence[_Op]) -> Optional[bytes]:
     return bytes(buffer) if changed else None
 
 
+def _is_camera_patched_file(file_name: str, data: bytes) -> bool:
+    """机身拍照键补丁会改 Business/Communication；识别版本时视为「已知状态」。"""
+    try:
+        if file_name == "EasiCamera.Business.dll":
+            target = dotnet_meta.locate_hid_gate(data)
+            return bool(target is not None and target.patched)
+        if file_name == "EasiCamera.Communication.dll":
+            return b"CaptureBridge" in data
+    except Exception:  # noqa: BLE001 - 指纹识别失败按不匹配处理
+        return False
+    return False
+
+
 def _file_matches_original(data: bytes, rule: Mapping, file_name: str) -> bool:
     """判断文件内容是否属于「原版」或「本引擎已知的补丁状态」。"""
     expected_sha = str((rule.get("files") or {}).get(file_name, "")).lower()
@@ -866,7 +880,9 @@ def detect_version(main_dir: str) -> Optional[DetectedVersion]:
             except (OSError, RuleError):
                 continue
             actual = sha256_bytes(data)
-            if actual.lower() == str(expected_sha).lower() or _file_matches_original(data, rule, file_name):
+            if (actual.lower() == str(expected_sha).lower()
+                    or _file_matches_original(data, rule, file_name)
+                    or _is_camera_patched_file(file_name, data)):
                 matched[file_name] = actual
         need = min(DETECTION_MIN_FILES, len(file_hashes))
         if len(matched) >= need and len(matched) > best_count:
