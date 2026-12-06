@@ -86,7 +86,7 @@ def ensure_trigger_helper() -> None:
     bin_dir = APP_DIR / "assets" / "bin"
     exe = bin_dir / "EasiCameraTrigger.exe"
     dll = bin_dir / "EasiCameraRemotingProxy.dll"
-    if exe.is_file() and dll.is_file():
+    if exe.is_file():
         return
     print("[py38] 拍照触发助手缺失，正在用系统 csc 编译…")
     sys.path.insert(0, str(APP_DIR))

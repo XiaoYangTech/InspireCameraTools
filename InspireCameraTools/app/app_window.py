@@ -102,6 +102,12 @@ class MainWindow(tb.Window):
         self._tray_icon = None
         self._status_reset_job: str | None = None
         self._window_icon = None
+        if self._background:
+            # 开机自启：窗口从一开始就隐藏，避免主窗口闪一下/残留任务栏按钮
+            try:
+                self.withdraw()
+            except tk.TclError:
+                pass
 
         self._setup_dpi_and_style()
         self._setup_window()
@@ -424,11 +430,6 @@ class MainWindow(tb.Window):
         try:
             self.withdraw()
         except tk.TclError:
-            pass
-        try:
-            if self._tray_icon is not None:
-                self._tray_icon.notify("一键相机会继续在后台监听，双击托盘图标可恢复窗口", APP_TITLE)
-        except Exception:  # noqa: BLE001
             pass
         log.info("主窗口已隐藏到系统托盘")
 

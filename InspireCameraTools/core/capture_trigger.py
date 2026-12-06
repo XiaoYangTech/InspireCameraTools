@@ -127,23 +127,17 @@ def _compile_to(target_dir: Path) -> Path:
         raise CaptureTriggerError("拍照触发助手源码缺失（assets/bin/*.cs）")
     wpf = csc.parent / "WPF"
     target_dir.mkdir(parents=True, exist_ok=True)
-    proxy_dll = target_dir / PROXY_DLL
     helper_exe = target_dir / HELPER_EXE
-    _run_compile(
-        [
-            str(csc), "/nologo", "/target:library", "/platform:anycpu", "/optimize+",
-            f"/out:{proxy_dll}", str(src_dir / PROXY_SRC),
-        ]
-    )
+    # 把 Remoting 代理类型直接编进 exe，避免单独 DLL 丢失/被拦截时出现“无法加载类型”
     _run_compile(
         [
             str(csc), "/nologo", "/target:exe", "/platform:anycpu", "/optimize+",
             f"/r:{wpf / 'UIAutomationClient.dll'}",
             f"/r:{wpf / 'UIAutomationTypes.dll'}",
             f"/r:{wpf / 'WindowsBase.dll'}",
-            f"/r:{proxy_dll}",
             f"/out:{helper_exe}",
             str(src_dir / HELPER_SRC),
+            str(src_dir / PROXY_SRC),
         ]
     )
     return helper_exe
@@ -167,13 +161,11 @@ def _run_compile(args: list[str]) -> None:
 def ensure_helper(force: bool = False) -> Path:
     """返回可用的助手 exe 路径；缺失时尝试用 csc 现场编译（缓存到 LOCALAPPDATA）。"""
     exe = helper_path()
-    dll = proxy_path()
-    if exe.is_file() and dll.is_file() and not force:
+    if exe.is_file() and not force:
         return exe
     cached_dir = local_bin_dir()
     cached_exe = cached_dir / HELPER_EXE
-    cached_dll = cached_dir / PROXY_DLL
-    if cached_exe.is_file() and cached_dll.is_file() and not force:
+    if cached_exe.is_file() and not force:
         return cached_exe
     return _compile_to(cached_dir)
 
@@ -272,7 +264,7 @@ def helper_info() -> dict:
     cached = local_bin_dir() / HELPER_EXE
     return {
         "bundled_exe": str(exe),
-        "bundled_present": exe.is_file() and proxy_path().is_file(),
+        "bundled_present": exe.is_file(),
         "cached_exe": str(cached),
         "cached_present": cached.is_file(),
         "csc": str(find_csc() or ""),
