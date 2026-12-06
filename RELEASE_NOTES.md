@@ -20,6 +20,11 @@
 
 ## 本次更新
 
+### 打开展台不再自动拍照
+
+- EasiCamera 启动/轮询时会发送 `led` 灯状态应答帧，旧逻辑把它也当成按键，导致每次打开展台自动拍一张。
+  现在只认真正的按键帧 `led_key`（cmd 5）和 `key`（cmd 1），灯状态帧只记录不触发。
+
 ### 修复 remoting「无法加载类型」错误
 
 - 以前拍照助手 `EasiCameraTrigger.exe` 依赖同目录的 `EasiCameraRemotingProxy.dll`；该 DLL 丢失、
