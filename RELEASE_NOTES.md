@@ -1,8 +1,8 @@
-# v1.0.2「义务教育」— 亿方展台管家（InspireCameraTools）
+# v1.0.3「普九」— 亿方展台管家（InspireCameraTools）
 
-> 1986 年《义务教育法》把"每个孩子都要上学"从愿望变成制度：不是靠临时补丁，而是把规则立起来。
-> 本版把一键相机的使用规则补完整——关窗口不再等于退出，程序藏到系统托盘继续监听；单击/双击
-> 按你的习惯来；EasiCamera 明明开着不会再误报未运行；打补丁/恢复补丁都会自动结束进程。
+> 1990 年代到 2000 年代，"普九"把"基本普及九年义务教育"从口号变成普遍事实：一所学校一所学校、
+> 一个孩子一个孩子落实。本版也是收尾基础问题：remoting 代理类型不再依赖单独 DLL、开机启动不再
+> 闪主窗口、退出托盘时不再弹最小化通知；一键补丁继续按当前文件逐项判断功能。
 > 开发代号主题（中国教育发展之路）与取用规则见 [AGENTS.md](AGENTS.md)。
 
 > 亿方展台管家（InspireCameraTools）是希沃视频展台（EasiCamera）的辅助工具箱。
@@ -11,59 +11,48 @@
 
 ## 一个安装包，Windows x64
 
-- 唯一安装包：`InspireCameraTools-1.0.2-Setup.exe`
+- 唯一安装包：`InspireCameraTools-1.0.3-Setup.exe`
 - 构建链：**Python 3.8.10 x64 + PyInstaller 5.13.2**，产物自带运行时，目标机无需安装 Python
 - **不按系统版本拆分兼容包**：只提供通用 Windows x64 安装包
 - 安装包：NSIS，per-machine，需要管理员权限（一次 UAC）；默认安装目录
   `C:\Program Files\InspireWorks\InspireCameraTools`，安装时可更改；带桌面/开始菜单快捷方式与标准卸载项
-- 静默安装：`InspireCameraTools-1.0.2-Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）
+- 静默安装：`InspireCameraTools-1.0.3-Setup.exe /S /D=C:\path`（静默模式不创建快捷方式）
 
 ## 本次更新
 
-### 一键补丁改为「按当前文件逐项检测」
+### 修复 remoting「无法加载类型」错误
 
-- 不再显示或依赖「已知版本号」；直接对 8 个功能逐个检查当前 EasiCamera 文件的补丁点字节，
-  能补的显示可用，不能补的显示原因；打拍照补丁后也不会再出现「版本未识别」。
+- 以前拍照助手 `EasiCameraTrigger.exe` 依赖同目录的 `EasiCameraRemotingProxy.dll`；该 DLL 丢失、
+  被安全软件拦截或版本不一致时，会报
+  `无法加载类型 EasiCamera.Communication.Remoting.RemotingNotifyCamera, EasiCameraRemotingProxy`。
+- 现在把 Remoting 代理类型直接编进 `EasiCameraTrigger.exe`，不再依赖单独 DLL；实测删掉
+  `EasiCameraRemotingProxy.dll` 后 `remoting` 仍能正常连接（无 EasiCamera 时只报端口不存在）。
 
-### 关闭窗口后继续在托盘运行
+### 去掉最小化通知
 
-- 点窗口右上角关闭不再退出，而是**隐藏到系统托盘**；一键相机、HID 监听、云端上报继续运行。
-- 托盘图标双击恢复主窗口；右键菜单有「显示主窗口」和「退出」。
-- `--background` 开机自启模式也改为隐藏到托盘，真正后台运行。
+- 关闭窗口隐藏到托盘时，不再弹出“已最小化到后台”的气泡通知。
 
-### 修复「EasiCamera 已打开却提示未运行」
+### 开机启动不再闪主窗口 / 残留任务栏图标
 
-- 触发时不再复用页面缓存的 `running=false`；每次按灯键前重新查询 `EasiCamera.exe` 进程和启动时间，
-  缓存只用于补丁偏移/桥状态。
-- 打补丁/恢复补丁时也会刷新状态，不会再出现“明明开着说没开”。
-- 打过拍照补丁后，一键补丁仍能按原版指纹识别 EasiCamera 版本（Business/Communication 的已知拍照补丁状态会被视为有效）。
+- `--background` 开机自启时，窗口在创建后立即 `withdraw()`，不会先显示再隐藏。
+- 增加单实例互斥：开机自启和手动启动同时发生时，第二个进程直接退出，不再出现两个托盘/任务栏图标；
+  手动再次启动会提示“已在运行，请双击托盘图标恢复”。
 
-### 打补丁 / 恢复补丁自动结束进程
+### 继承 v1.0.2
 
-- 启用/修复补丁：确认后自动结束 `EasiCamera.exe` 与 `EasiCameraGuardian.exe`，不再二次确认；
-- 恢复原版：同样先自动结束这两个进程，再恢复文件；
-- 没有运行则直接跳过；主确认框会提示未保存的批注会丢失。
-
-### 拍照响应更快
-
-- 复用已检测的补丁状态，省去每次约 0.4 秒的 DLL 解析；
-- 照片确认 0.5 秒、失败补发 0.4 秒，照片目录只扫根目录 + 当天目录；
-- `CaptureBridge` 用 `DispatcherPriority.Send` 投递；
-- 防抖默认 250ms，单击/双击触发可选。
-
-### 继承 v1.0.1
-
-- 通用拍照桥 `CaptureBridge`，不依赖相机型号/HID/UI 自动化；
-- 云端 `client_ping` 上报软件版本；
-- 下载页与客户端更新页统一指向 CNB Releases；
-- 安装目录已精简 Tcl 语言/时区数据与未使用依赖。
+- 一键补丁不再识别已知版本号，按当前文件逐项检测 8 个功能能否补丁；
+- 关闭窗口隐藏到系统托盘，一键相机继续监听；
+- EasiCamera 运行状态每次触发前实时刷新；
+- 打/恢复补丁自动结束 EasiCamera/Guardian；
+- 拍照进程检测走 Toolhelp32 快照，拍照确认 0.5s、补发 0.4s；
+- 通用拍照桥、云端版本上报、CNB 更新页、安装目录精简均保留。
 
 ## 安装与校验
 
 | 项目 | 值 |
 | --- | --- |
-| 安装包 | `InspireCameraTools-1.0.2-Setup.exe` |
-| 大小 / SHA-256 | 见安装包实际文件 |
+| 安装包 | `InspireCameraTools-1.0.3-Setup.exe` |
+| 大小 / SHA-256 | 见本 Release 的资产详情 |
 | 默认安装目录 | `C:\Program Files\InspireWorks\InspireCameraTools` |
 | 卸载 | 「应用和功能」标准卸载项；不删除 `%APPDATA%\InspireCameraTools` 配置与日志 |
 

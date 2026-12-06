@@ -23,7 +23,7 @@ import traceback
 
 APP_NAME = "InspireCameraTools"
 APP_TITLE = "亿方展台管家"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 
 # ---------------------------------------------------------------------------
@@ -342,6 +342,25 @@ def main(argv: list[str] | None = None) -> int:
             except Exception:  # noqa: BLE001
                 pass
         return 0
+
+    # 单实例：避免开机自启 + 手动启动同时存在，出现多个托盘/任务栏图标
+    if not args.smoke_test and os.name == "nt":
+        try:
+            _mutex = ctypes.windll.kernel32.CreateMutexW(
+                None, False, "Local\\InspireCameraTools.SingleInstance"
+            )
+            if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+                if not args.background:
+                    ctypes.windll.user32.MessageBoxW(
+                        0,
+                        "亿方展台管家已经在运行。\n\n如果主窗口已隐藏，请双击系统托盘图标恢复；"
+                        "需要完全退出请右键托盘图标选择「退出」。",
+                        APP_TITLE,
+                        0x40,
+                    )
+                return 0
+        except Exception:  # noqa: BLE001 - 单实例失败不影响启动
+            pass
 
     # 高 DPI 必须在创建 Tk 之前
     dpi_mode = enable_dpi_awareness()
