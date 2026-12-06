@@ -25,6 +25,8 @@ Unicode true
 !define INSTALL_DIR   "$PROGRAMFILES64\InspireWorks\InspireCameraTools"
 !define UNINST_KEY    "Software\Microsoft\Windows\CurrentVersion\Uninstall\InspireCameraTools"
 
+Var AutoStartWasOn
+
 ; 产物文件名可由调用方覆盖（build_installer.py --out-name），默认保持原名不变
 !ifndef OUT_FILE
   !define OUT_FILE "..\release\InspireCameraTools-${APP_VERSION}-Setup.exe"
@@ -70,7 +72,19 @@ Section "Install"
   ; 若程序正在运行，先结束进程，避免文件占用
   nsExec::Exec 'taskkill /IM "${APP_EXE}" /F'
   Pop $0
-  ; 清理旧版开机自启计划任务（程序会按需重建）
+  ; 判断升级前是否开着开机自启，安装完按原样恢复（升级不再把自启关掉）
+  StrCpy $AutoStartWasOn "0"
+  nsExec::ExecToStack 'schtasks /Query /TN "InspireCameraTools_AutoStart"'
+  Pop $0
+  Pop $1
+  ${If} $0 == 0
+    StrCpy $AutoStartWasOn "1"
+  ${Else}
+    ReadRegStr $2 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "InspireCameraTools"
+    ${If} $2 != ""
+      StrCpy $AutoStartWasOn "1"
+    ${EndIf}
+  ${EndIf}
   nsExec::Exec 'schtasks /Delete /TN "InspireCameraTools_AutoStart" /F'
   Pop $0
 
@@ -95,6 +109,12 @@ Section "Install"
     CreateShortCut "$SMPROGRAMS\${APP_NAME}\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
     CreateShortCut "$SMPROGRAMS\${APP_NAME}\卸载 ${APP_NAME}.lnk" "$INSTDIR\${UNINST_EXE}"
     CreateShortCut "$DESKTOP\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  ${EndIf}
+
+  ; 恢复升级前的开机自启：交给程序自己的 startup 逻辑，避免 NSIS 里嵌套引号
+  ${If} $AutoStartWasOn == "1"
+    nsExec::ExecToLog '"$INSTDIR\${APP_EXE}" --repair-autostart'
+    Pop $0
   ${EndIf}
 SectionEnd
 
