@@ -17,7 +17,7 @@ from pathlib import Path
 
 import ttkbootstrap as tb
 
-from core import cloud, settings, sysinfo
+from core import cloud, settings, startup, sysinfo
 
 from . import common, theme
 
@@ -116,6 +116,7 @@ class MainWindow(tb.Window):
         self._build_ui()
         self._setup_tray()
         self._resume_camera_if_needed()
+        self.after(1500, self._ensure_autostart)
         # 亿方智云：启动弹窗公告 / 手动更新检查 / 匿名上报（后台线程，失败静默）
         self._cloud_ping: cloud.PingLoop | None = None
         self.after(1200, self._start_cloud_tasks)
@@ -432,6 +433,18 @@ class MainWindow(tb.Window):
         except tk.TclError:
             pass
         log.info("主窗口已隐藏到系统托盘")
+
+    def _ensure_autostart(self) -> None:
+        """配置里开着开机自启但计划任务/注册表丢失时自动补回（升级安装会清任务）。"""
+        try:
+            if not bool(settings.get("camera_autostart")):
+                return
+            if startup.is_autostart_enabled():
+                return
+            ok, message = startup.set_autostart(True)
+            log.info("恢复开机自启：%s", message if ok else f"失败（{message}）")
+        except Exception:  # noqa: BLE001 - 自启修复失败不影响启动
+            log.exception("恢复开机自启失败")
 
     def _enter_background(self) -> None:
         """--background 模式：隐藏到系统托盘后台运行。"""

@@ -44,6 +44,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="一键相机链路诊断（补丁/进程/HID/Key5/UIA），报告写入日志目录并退出",
     )
     parser.add_argument("--version", action="store_true", help="显示版本号并退出")
+    parser.add_argument("--repair-autostart", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--page",
         default="home",
@@ -300,6 +301,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         _print(f"{APP_NAME} {APP_VERSION}")
         return 0
+    if args.repair_autostart:
+        try:
+            from core import startup
+
+            ok, _message = startup.set_autostart(True)
+            return 0 if ok else 1
+        except Exception:  # noqa: BLE001 - 安装器恢复自启失败不阻断安装
+            return 1
     if args.self_check:
         setup_logging(smoke_test=True)
         try:
