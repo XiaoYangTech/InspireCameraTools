@@ -31,7 +31,7 @@ from .base_page import BasePage
 log = logging.getLogger(__name__)
 
 #: 触发一键相机的 HID 帧类型
-TRIGGER_KINDS = ("led", "led_key", "key")
+TRIGGER_KINDS = ("led_key", "key")
 
 INSTRUCTIONS = (
     "使用说明：\n"
@@ -414,12 +414,7 @@ class CameraPage(BasePage):
         # 机身按键帧只认“拍照”键（1）；旋转/缩放等不触发
         if frame.kind == "key" and frame.key_index != 1:
             return
-        # 一次按键可能同时上报 led_key 与 led 状态帧：同状态只处理一次
-        if frame.kind == "led" and frame.led_on is not None:
-            if getattr(self, "_last_led_on", None) == frame.led_on:
-                log.info("跳过重复灯状态帧：led=%s", frame.led_on)
-                return
-            self._last_led_on = frame.led_on
+        # 只认按键帧（led_key / key）；EasiCamera 启动和轮询会发 led 状态帧，不能触发拍照
         self._ui(lambda: self._handle_trigger_frame(frame))
 
     def _on_mode_changed(self) -> None:
