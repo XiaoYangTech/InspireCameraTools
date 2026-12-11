@@ -74,18 +74,69 @@ class PopupSeenTests(unittest.TestCase):
         self.assertIn("999", result)
 
 
+class AppUpdateTests(unittest.TestCase):
+    def test_platform_identifiers_windows_x64(self) -> None:
+        with mock.patch.object(cloud.platform, "system", return_value="Windows"), mock.patch.object(
+            cloud.platform, "machine", return_value="AMD64"
+        ):
+            self.assertEqual(cloud.platform_identifiers(), ("win32", "x64"))
+
+    def test_check_update_prefers_matched_installer(self) -> None:
+        data = {
+            "latest_version": "v1.0.4",
+            "release_date": "2026-12-12",
+            "changelog": "修复更新检查",
+            "page_url": "https://example.com/page",
+            "download_url": "https://example.com/InspireCameraTools-Setup.exe",
+            "matched": {"os": "windows", "os_label": "Windows", "arch": "x64", "size_bytes": 1024 * 1024, "sha256": "a" * 64},
+            "assets": [],
+            "has_update": True,
+        }
+        with mock.patch.object(cloud, "get_app_update", return_value=data), mock.patch.object(
+            cloud, "get_app_info"
+        ) as old_api:
+            info = cloud.check_update("1.0.3")
+        self.assertIsNotNone(info)
+        self.assertEqual(info["latest_version"], "v1.0.4")
+        self.assertEqual(info["download_url"], data["download_url"])
+        self.assertEqual(cloud.update_download_url(info), data["download_url"])
+        summary = cloud.update_summary(info, "1.0.3")
+        self.assertIn("匹配安装包", summary)
+        self.assertIn("1.0 MB", summary)
+        old_api.assert_not_called()
+
+    def test_app_update_no_update_does_not_fall_back(self) -> None:
+        with mock.patch.object(
+            cloud, "get_app_update", return_value={"latest_version": "v1.0.3", "has_update": False}
+        ), mock.patch.object(cloud, "get_app_info") as old_api:
+            self.assertIsNone(cloud.check_update("1.0.3"))
+        old_api.assert_not_called()
+
+    def test_app_update_failure_falls_back_to_app_info(self) -> None:
+        with mock.patch.object(cloud, "get_app_update", return_value=None), mock.patch.object(
+            cloud, "get_app_info", return_value={"latest_version": "v1.0.4"}
+        ):
+            self.assertEqual(cloud.check_update("1.0.3")["latest_version"], "v1.0.4")
+
+
 class UpdateTests(unittest.TestCase):
     def test_check_update_returns_info_only_when_newer(self) -> None:
         info = {"latest_version": "v1.2.0", "latest_release_date": "2026-11-01", "latest_changelog": "修复若干问题"}
-        with mock.patch.object(cloud, "get_app_info", return_value=info):
+        with mock.patch.object(cloud, "get_app_update", return_value=None), mock.patch.object(
+            cloud, "get_app_info", return_value=info
+        ):
             self.assertEqual(cloud.check_update("1.1.0"), info)
             self.assertIsNone(cloud.check_update("1.2.0"))
             self.assertIsNone(cloud.check_update("1.10.0"))
 
     def test_check_update_handles_empty_version(self) -> None:
-        with mock.patch.object(cloud, "get_app_info", return_value={"latest_version": ""}):
+        with mock.patch.object(cloud, "get_app_update", return_value=None), mock.patch.object(
+            cloud, "get_app_info", return_value={"latest_version": ""}
+        ):
             self.assertIsNone(cloud.check_update("1.1.0"))
-        with mock.patch.object(cloud, "get_app_info", return_value=None):
+        with mock.patch.object(cloud, "get_app_update", return_value=None), mock.patch.object(
+            cloud, "get_app_info", return_value=None
+        ):
             self.assertIsNone(cloud.check_update("1.1.0"))
 
     def test_update_url_and_summary(self) -> None:

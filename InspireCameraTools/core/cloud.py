@@ -5,7 +5,8 @@
 1. **匿名上报** ``client_ping``：上报随机设备标识 + 机器码/磁盘锚点 + 系统描述 + 设备名 + 软件版本，
    启动后立即一次、之后每 8 分钟一次（文档建议值）；失败静默忽略，不阻塞界面。
 2. **启动弹窗公告** ``popup``：返回 0 或 1 条公告；「今日不再显示」由客户端记录。
-3. **传统手动更新** ``app_info``：比对最新版本，提示用户打开网页手动下载（不做静默/自动安装）。
+3. **更新检查** ``app_update``（优先，按系统+处理器匹配安装包）与 ``app_info``（旧版兜底）：
+   有新版本时提示用户打开匹配的安装包地址或更新页（不做静默/自动安装）。
 
 Base URL：``https://api.yfyw.top/apps/ict/api.php``（本应用 slug = ``ict``）。
 接口免登录、免令牌、无配额；响应 JSON 用 ``ok`` 字段判断成功。
@@ -253,9 +254,77 @@ def get_app_info() -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def platform_identifiers() -> tuple[str, str]:
+    """返回亿方智云 ``app_update`` 使用的 (os, arch) 标识。
+
+    服务端会再次归一化，因此这里按常见的 Node 写法返回：``win32`` / ``darwin`` /
+    ``linux``，架构 ``x64`` / ``arm64`` / ``ia32``。拿不到时让调用方省略参数。
+    """
+    system = platform.system().lower()
+    os_name = {"windows": "win32", "darwin": "darwin", "linux": "linux"}.get(system, system or "")
+    machine = platform.machine().lower()
+    if machine in ("amd64", "x86_64", "x64", "x86-64", "x86-64bit", "em64t"):
+        arch = "x64"
+    elif machine in ("arm64", "aarch64", "arm64-v8a"):
+        arch = "arm64"
+    elif machine in ("x86", "i386", "i486", "i586", "i686", "ia32", "win32"):
+        arch = "ia32"
+    elif machine in ("loongarch64", "loong64"):
+        arch = "loongarch64"
+    else:
+        arch = machine
+    return os_name, arch
+
+
+def get_app_update(current_version: str | None = None) -> dict | None:
+    """获取按系统/处理器匹配的版本与安装包（新接口 ``app_update``）。
+
+    返回 ``has_update`` / ``download_url`` / ``page_url`` / ``matched`` / ``assets``；
+    接口不可用（旧后端/网络失败）返回 None，由调用方回退 ``app_info``。
+    """
+    os_name, arch = platform_identifiers()
+    params = {
+        "os": os_name or None,
+        "arch": arch or None,
+        "version": current_version or settings.APP_VERSION,
+    }
+    data = _json_request("app_update", params=params)
+    return data if isinstance(data, dict) else None
+
+
+def _normalise_app_update(data: dict, current: str) -> dict | None:
+    """把 app_update 响应整理成与 app_info 兼容的更新信息；无更新返回 None。"""
+    latest = str(data.get("latest_version") or "").strip()
+    if not latest:
+        return None
+    has_update = data.get("has_update")
+    if has_update is False:
+        return None
+    if has_update is None and not is_newer(latest, current):
+        return None
+    info = dict(data)
+    info["latest_version"] = latest
+    info["latest_release_date"] = data.get("release_date") or data.get("latest_release_date") or ""
+    info["latest_changelog"] = data.get("changelog") or data.get("latest_changelog") or ""
+    info["page_url"] = str(data.get("page_url") or data.get("latest_download_url") or "").strip()
+    info["latest_download_url"] = info["page_url"]
+    info["download_url"] = str(data.get("download_url") or "").strip()
+    info["matched"] = data.get("matched") if isinstance(data.get("matched"), dict) else None
+    info["assets"] = data.get("assets") if isinstance(data.get("assets"), list) else []
+    return info
+
+
 def check_update(current_version: str | None = None) -> dict | None:
-    """检查是否有新版本；有则返回 app_info 数据，无/失败返回 None。"""
+    """检查是否有新版本；优先用 app_update，失败回退 app_info。"""
     current = current_version or settings.APP_VERSION
+    update = get_app_update(current)
+    if isinstance(update, dict):
+        info = _normalise_app_update(update, current)
+        if info is not None:
+            return info
+        # app_update 明确说无更新或没有版本信息时，不再用旧接口重复判断
+        if update.get("latest_version") or update.get("has_update") is not None:
+            return None
     info = get_app_info()
     if not info:
         return None
@@ -268,7 +337,7 @@ def check_update(current_version: str | None = None) -> dict | None:
 def update_download_url(info: dict | None) -> str:
     """更新提示里「前往下载」应打开的 URL（手动更新页优先）。"""
     info = info or {}
-    for key in ("latest_download_url", "page_url", "download_url"):
+    for key in ("download_url", "latest_download_url", "page_url"):
         value = str(info.get(key) or "").strip()
         if value:
             return value
@@ -283,6 +352,14 @@ def update_summary(info: dict | None, current_version: str | None = None) -> str
     date = str(info.get("latest_release_date") or "").strip()
     changelog = str(info.get("latest_changelog") or "").strip()
     lines = [f"当前版本：{current}", f"最新版本：{latest}" + (f"（{date}）" if date else "")]
+    matched = info.get("matched") if isinstance(info.get("matched"), dict) else None
+    if matched:
+        size = matched.get("size_bytes")
+        size_text = f"，{round(int(size) / 1024 / 1024, 1)} MB" if size else ""
+        lines.append(f"匹配安装包：{matched.get('os_label') or matched.get('os') or ''} {matched.get('arch') or ''}{size_text}".rstrip())
+        sha = str(matched.get("sha256") or "").strip()
+        if sha:
+            lines.append(f"SHA-256：{sha}")
     if changelog:
         excerpt = changelog if len(changelog) <= 600 else changelog[:600] + "…"
         lines.append("")
