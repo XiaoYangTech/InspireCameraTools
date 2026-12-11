@@ -249,5 +249,64 @@ class TestApplyRestore(FakeInstallTestCase):
         self.assertEqual(len(state.get("firewall_rules") or []), 2)
 
 
+class TestTaskScoping(FakeInstallTestCase):
+    """计划任务必须按动作路径精确归属，不能因为任务名带 seewo 就修改。"""
+
+    def _tasks(self):
+        return [
+            {"name": "Seewo EasiCamera Updater", "status": "Ready"},
+            {"name": "SeewoBoardService", "status": "Ready"},
+            {"name": "EasiCamera Main", "status": "Ready"},
+            {"name": "Seewo Unrelated Updater", "status": "Ready"},
+        ]
+
+    def _actions(self, main_dir: str, version_dir: str):
+        return {
+            "Seewo EasiCamera Updater": [
+                {"command": os.path.join(version_dir, "Updater.exe"), "arguments": "-task check"}
+            ],
+            "SeewoBoardService": [
+                {"command": r"C:\Program Files\Seewo\SeewoBoard\SeewoBoardService.exe", "arguments": ""}
+            ],
+            "EasiCamera Main": [
+                {"command": os.path.join(main_dir, "EasiCamera.exe"), "arguments": ""}
+            ],
+            "Seewo Unrelated Updater": [
+                {"command": r"C:\Program Files\Seewo\SeewoBoard\Updater.exe", "arguments": ""}
+            ],
+        }
+
+    def test_only_updater_action_is_owned(self) -> None:
+        info = autoupdate._locate(self.main_dir)
+        self.assertIsNotNone(info)
+        with mock.patch.object(autoupdate, "_query_scheduled_tasks", return_value=self._tasks()), mock.patch.object(
+            autoupdate,
+            "_task_actions",
+            side_effect=lambda name: self._actions(self.main_dir, self.version_dir)[name],
+        ):
+            owned, shared = autoupdate._classify_tasks(info)
+        self.assertEqual([task["name"] for task in owned], ["Seewo EasiCamera Updater"])
+        self.assertEqual(
+            sorted(task["name"] for task in shared),
+            sorted(["SeewoBoardService", "EasiCamera Main", "Seewo Unrelated Updater"]),
+        )
+
+    def test_apply_does_not_disable_other_seewo_tasks(self) -> None:
+        tasks = self._tasks()
+        actions = self._actions(self.main_dir, self.version_dir)
+        with mock.patch.object(autoupdate, "_query_scheduled_tasks", return_value=tasks), mock.patch.object(
+            autoupdate, "_task_actions", side_effect=lambda name: actions[name]
+        ), mock.patch.object(autoupdate, "_run_command", return_value=(0, "")) as runner:
+            result = autoupdate.apply(self.main_dir)
+        self.assertTrue(result["ok"], result["message"])
+        change_calls = []
+        for call in runner.call_args_list:
+            args = call.args[0] if call.args else []
+            if isinstance(args, list) and "/change" in args:
+                change_calls.append(args)
+        names = [args[args.index("/change") + 2] for args in change_calls if "/change" in args]
+        self.assertEqual(names, ["Seewo EasiCamera Updater"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

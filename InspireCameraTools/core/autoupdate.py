@@ -31,7 +31,10 @@
 * 所有破坏/还原操作幂等（重复执行只报告"已是目标状态/已跳过"）；
 * 需要写 ``Program Files`` / ``ProgramData`` / 计划任务 / 防火墙的操作，失败时在结果里标注
   ``requires_admin=True`` 并给出中文错误，绝不静默失败；
-* 只写标准库；Windows 相关 API 全部 try/except 容错，非 Windows 返回"不支持"而不是崩溃。
+* 只写标准库；Windows 相关 API 全部 try/except 容错，非 Windows 返回"不支持"而不是崩溃；
+* **计划任务绝不按名字误伤**：任务名中的 seewo/easicamera 只用于筛选候选，只有任务动作的
+  可执行文件确实位于当前 EasiCamera 版本目录/安装根目录、且文件名属于 ``UPDATER_FILES`` 时，
+  才可能被禁用；其它任务只展示、不修改。
 
 对外接口（app-dev 按此调用）
 ----------------------------
@@ -76,9 +79,11 @@ import csv
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 from typing import Any, Optional
 
 # --------------------------------------------------------------------------- #
@@ -114,9 +119,11 @@ EASICAMERA_REG_KEYS = (
     r"SOFTWARE\WOW6432Node\Seewo\EasiCamera",
 )
 
-#: 计划任务名称过滤：仅处理明确属于 EasiCamera 的任务；共享任务只展示
-TASK_OWN_KEYWORDS = ("easicamera", "easicam")
-TASK_SHARED_KEYWORDS = ("easiupdate", "seewo")
+#: 只检查名字可能相关的计划任务；是否属于 EasiCamera 由「任务动作的可执行文件路径」决定，
+#: 绝不因为任务名里带 seewo/easicamera 就修改它（希沃白板等其它产品可能共用这些词）。
+TASK_CANDIDATE_KEYWORDS = ("easicamera", "easicam", "easiupdate", "seewo")
+#: 更新器可执行文件名（从 UPDATER_FILES 推导），任务动作必须指向它们才算本产品更新任务
+UPDATER_BASENAMES = frozenset(os.path.basename(relative).lower() for relative, _ in UPDATER_FILES)
 
 #: 防火墙规则名（检测 + apply(include_firewall=True) 时创建）
 FIREWALL_BLOCK_RULE_NAME = "InspireCameraTools-Block-EasiCamera-Update"
@@ -617,17 +624,111 @@ def _query_scheduled_tasks() -> list[dict]:
     return tasks
 
 
-def _classified_tasks() -> tuple[list[dict], list[dict]]:
-    """返回 (EasiCamera 专属任务, 希沃共享任务)。专属任务可禁用，共享任务只展示。"""
+def _task_actions(task_name: str) -> list[dict]:
+    """读取计划任务 XML 中的动作（Command/Arguments），失败返回空列表。"""
+    if not _IS_WINDOWS or not task_name:
+        return []
+    code, output = _run_command(
+        [_system_exe("schtasks.exe"), "/query", "/tn", task_name, "/xml"], timeout=20
+    )
+    if code != 0 or not output.strip():
+        return []
+    actions: list[dict] = []
+    try:
+        root = ET.fromstring(output)
+        for node in root.iter():
+            tag = node.tag if isinstance(node.tag, str) else ""
+            if not tag.lower().endswith("exec"):
+                continue
+            command = ""
+            arguments = ""
+            for child in list(node):
+                child_tag = child.tag if isinstance(child.tag, str) else ""
+                local = child_tag.rsplit("}", 1)[-1].lower()
+                if local == "command":
+                    command = (child.text or "").strip()
+                elif local == "arguments":
+                    arguments = (child.text or "").strip()
+            if command:
+                actions.append({"command": command, "arguments": arguments})
+        return actions
+    except ET.ParseError:
+        pass
+    # 少数系统把 XML 输出成非标准编码/带 BOM，用标签正则兜底（只读，失败即不处理）
+    commands = re.findall(r"<Command>(.*?)</Command>", output, flags=re.I | re.S)
+    arguments = re.findall(r"<Arguments>(.*?)</Arguments>", output, flags=re.I | re.S)
+    for index, command in enumerate(commands):
+        actions.append({
+            "command": command.strip(),
+            "arguments": arguments[index].strip() if index < len(arguments) else "",
+        })
+    return actions
+
+
+def _path_under(path: str, root: str) -> bool:
+    """判断 path 是否位于 root 目录下（大小写不敏感，异常返回 False）。"""
+    if not path or not root:
+        return False
+    try:
+        path_n = os.path.normcase(os.path.abspath(os.path.expandvars(path)))
+        root_n = os.path.normcase(os.path.abspath(os.path.expandvars(root)))
+        return os.path.commonpath([path_n, root_n]) == root_n
+    except (OSError, ValueError):
+        return False
+
+
+def _is_owned_update_task(task: dict, info: Optional["InstallInfo"]) -> bool:
+    """仅当任务动作确实指向本版本目录内的更新器时，才认定为本产品更新任务。
+
+    安全边界（用户实测反馈：不能误伤希沃白板等其它产品的带 seewo 计划任务）：
+    - 任务名带 seewo/easicamera 只用于筛选候选，不作为归属依据；
+    - 动作可执行文件必须是 UPDATER_FILES 里的更新器（Updater/UpdateFix/...）；
+    - 动作路径必须在该 EasiCamera 版本目录内（或参数里明确带该目录绝对路径）；
+    - 读不到任务的 XML/动作时一律按共享/未知处理，绝不修改。
+    """
+    if info is None:
+        return False
+    version_dir = info.version_dir
+    install_root = os.path.dirname(version_dir)
+    for action in _task_actions(task.get("name") or ""):
+        command = str(action.get("command") or "").strip().strip('"')
+        arguments = str(action.get("arguments") or "").strip()
+        basename = os.path.basename(command.replace("/", "\\")).lower()
+        combined = f"{command} {arguments}"
+        if basename in UPDATER_BASENAMES:
+            # 允许版本目录或 EasiCamera 安装根目录（不同安装器可能把 Updater 放在根目录）
+            if _path_under(command, version_dir) or _path_under(command, install_root):
+                return True
+        lowered = combined.lower()
+        if any(name in lowered for name in UPDATER_BASENAMES) and (
+            version_dir.lower() in lowered or install_root.lower() in lowered
+        ):
+            return True
+    return False
+
+
+def _classify_tasks(info: Optional["InstallInfo"] = None) -> tuple[list[dict], list[dict]]:
+    """返回 (本产品更新任务, 共享/其它任务)。
+
+    只有动作路径匹配本版本目录内更新器的任务才进入 owned，才可能被禁用；
+    其余名字含 seewo/easiupdate/easicamera 的任务一律仅展示、不修改。
+    """
     owned: list[dict] = []
     shared: list[dict] = []
     for task in _query_scheduled_tasks():
-        name = task["name"].lower()
-        if any(keyword in name for keyword in TASK_OWN_KEYWORDS):
+        name = str(task.get("name") or "")
+        if not any(keyword in name.lower() for keyword in TASK_CANDIDATE_KEYWORDS):
+            continue
+        if _is_owned_update_task(task, info):
             owned.append(task)
-        elif any(keyword in name for keyword in TASK_SHARED_KEYWORDS):
+        else:
             shared.append(task)
     return owned, shared
+
+
+def _classified_tasks(info: Optional["InstallInfo"] = None) -> tuple[list[dict], list[dict]]:
+    """兼容旧调用名；未传 info 时不会把任何任务判为 owned（宁可少动，不误伤）。"""
+    return _classify_tasks(info)
 
 
 def _is_task_enabled(task_name: str) -> Optional[bool]:
@@ -803,9 +904,9 @@ def _cache_items(info: InstallInfo) -> list[dict]:
     return items
 
 
-def _task_items() -> list[dict]:
+def _task_items(info: Optional["InstallInfo"] = None) -> list[dict]:
     items: list[dict] = []
-    owned, shared = _classified_tasks()
+    owned, shared = _classify_tasks(info)
     for task in owned:
         enabled = _is_task_enabled(task["name"])
         if enabled is False:
@@ -819,7 +920,10 @@ def _task_items() -> list[dict]:
                 category="task",
                 status=status,
                 label=label,
-                detail="schtasks 状态：%s" % (task.get("status") or "未知"),
+                detail="schtasks 状态：%s；动作：%s" % (
+                    task.get("status") or "未知",
+                    "；".join(action.get("command", "") for action in _task_actions(task["name"]))[:300] or "未读取到",
+                ),
                 requires_admin=True,
                 actionable=True,
             )
@@ -828,11 +932,11 @@ def _task_items() -> list[dict]:
         items.append(
             _item(
                 item_id="task_shared:%s" % task["name"],
-                name="希沃共享计划任务 %s" % task["name"],
+                name="相关计划任务 %s（仅展示）" % task["name"],
                 category="task",
                 status="shared",
-                label="共享组件（不修改）",
-                detail="希沃其它产品共用，禁用它会影响其它软件；本工具不处理",
+                label="仅展示（不修改）",
+                detail="任务动作未指向本版本更新器，或无法确认归属；按安全策略不修改（只列出供核对）",
                 requires_admin=True,
                 actionable=False,
                 shared=True,
@@ -1163,11 +1267,23 @@ def _task_needs_admin() -> bool:
     return not is_admin()
 
 
-def _disable_tasks(tasks: list[dict], state: dict) -> list[dict]:
+def _disable_tasks(tasks: list[dict], state: dict, info: Optional["InstallInfo"] = None) -> list[dict]:
     results: list[dict] = []
     disabled_now: list[str] = []
     for task in tasks:
         name = task["name"]
+        # 二次校验：即使上层分类出错，也绝不碰非更新器任务
+        if not _is_owned_update_task(task, info):
+            results.append(
+                _result(
+                    "task:%s" % name,
+                    "跳过计划任务 %s" % name,
+                    True,
+                    "动作未指向本版本更新器，安全跳过（不修改）",
+                    skipped=True,
+                )
+            )
+            continue
         enabled = _is_task_enabled(name)
         if enabled is False:
             results.append(_result("task:%s" % name, "禁用计划任务 %s" % name, True, "已是禁用状态", skipped=True))
@@ -1453,9 +1569,9 @@ def _apply_common(info: Optional[InstallInfo], include_firewall: bool, restore: 
             if outcome.get("changed"):
                 state.setdefault("cache_renamed", []).append(cache["path"])
         # 3) EasiCamera 专属计划任务禁用（共享任务不动）
-        owned_tasks, _shared = _classified_tasks()
+        owned_tasks, _shared = _classify_tasks(info)
         if owned_tasks:
-            task_results = _disable_tasks(owned_tasks, state)
+            task_results = _disable_tasks(owned_tasks, state, info)
             results.extend(task_results)
             changed += sum(1 for item in task_results if item["ok"] and not item["skipped"])
         for service in _product_services():

@@ -2,7 +2,7 @@
 
 只接三类「免费运营模式」接口（见 ``D:\\开发\\InspireWorksCloud\\docs\\api-reference.md``）：
 
-1. **匿名上报** ``client_ping``：仅上报随机设备标识 + 系统描述 + 设备名 + 软件版本，
+1. **匿名上报** ``client_ping``：上报随机设备标识 + 机器码/磁盘锚点 + 系统描述 + 设备名 + 软件版本，
    启动后立即一次、之后每 8 分钟一次（文档建议值）；失败静默忽略，不阻塞界面。
 2. **启动弹窗公告** ``popup``：返回 0 或 1 条公告；「今日不再显示」由客户端记录。
 3. **传统手动更新** ``app_info``：比对最新版本，提示用户打开网页手动下载（不做静默/自动安装）。
@@ -10,7 +10,8 @@
 Base URL：``https://api.yfyw.top/apps/ict/api.php``（本应用 slug = ``ict``）。
 接口免登录、免令牌、无配额；响应 JSON 用 ``ok`` 字段判断成功。
 
-隐私：上报内容仅设备随机标识、系统描述、计算机名、软件版本，不含账号和个人信息。
+隐私：上报内容仅随机设备标识、SMBIOS 机器码、系统盘锚点、系统描述、计算机名、软件版本，
+不含账号和个人信息；机器码/磁盘锚点用于跨重装识别同一台设备（见 ``core/hwid.py``）。
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import socket
 import threading
 import time
 
-from . import settings
+from . import hwid, settings
 
 try:  # requests 是应用依赖；缺失时云功能整体降级为不可用
     import requests
@@ -138,11 +139,15 @@ def device_name() -> str:
 def ping() -> bool:
     """匿名上报一次；成功返回 True（失败静默）。"""
     key = ensure_device_key()
-    data = _json_request(
-        "client_ping",
-        body={"device_key": key, "os": os_description(), "device_name": device_name(),
-              "app_version": settings.APP_VERSION},
-    )
+    body = {
+        "device_key": key,
+        "os": os_description(),
+        "device_name": device_name(),
+        "app_version": settings.APP_VERSION,
+    }
+    # 机器码/磁盘锚点按亿方智云 API 契约单独上报；采集不到就不带该字段（不能编随机值）
+    body.update(hwid.report_fields())
+    data = _json_request("client_ping", body=body)
     if data is None:
         return False
     try:

@@ -109,6 +109,8 @@ class RequestTests(unittest.TestCase):
             cloud, "ensure_device_key", return_value="ict_1234567890abcdef"
         ), mock.patch.object(cloud, "_json_request", return_value={"online": True}) as request, mock.patch.object(
             cloud.settings, "set"
+        ), mock.patch.object(
+            cloud.hwid, "report_fields", return_value={"machine_code": "a" * 64, "disk_code": "b" * 64}
         ):
             self.assertTrue(cloud.ping())
         route = request.call_args[0][0]
@@ -118,6 +120,8 @@ class RequestTests(unittest.TestCase):
         self.assertTrue(body["os"])
         self.assertTrue(body["device_name"])
         self.assertTrue(body["app_version"])
+        self.assertEqual(body["machine_code"], "a" * 64)
+        self.assertEqual(body["disk_code"], "b" * 64)
 
     def test_get_popup_handles_empty_and_list(self) -> None:
         with mock.patch.object(cloud, "_json_request", return_value=[]):

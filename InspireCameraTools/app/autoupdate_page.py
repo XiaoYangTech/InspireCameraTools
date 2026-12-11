@@ -94,7 +94,9 @@ class AutoUpdatePage(BasePage):
         hint = tk.Label(
             card.body,
             text="执行防护会重命名/禁用 EasiCamera 的更新器、禁用相关计划任务并清理更新缓存；"
-            "「还原」可恢复原状。若提示权限不足，请右键以管理员身份运行本程序。",
+            "计划任务只按动作路径匹配当前版本目录内的更新器（Updater 等），"
+            "其它名字带 seewo 的任务仅展示、不修改；「还原」可恢复原状。"
+            "若提示权限不足，请右键以管理员身份运行本程序。",
             bg=theme.WHITE,
             fg=theme.MUTED,
             font=theme.font(10),
