@@ -3,7 +3,7 @@
 > 依据：`D:\开发\InspireWorksCloud\docs\api-reference.md`（亿方智云 客户端 API 参考）
 > 应用：亿方展台管家（`slug = ict`）· Base URL：`https://api.yfyw.top/apps/ict/api.php`
 > 接入范围（按需求）：**传统手动更新**（`app_info`）、**启动弹窗公告**（`popup`）、**匿名上报**（`client_ping`）。
-> 不接入：例程 `routines`、轮播 `banners`、以及附录 B 已下线条目；更新检查已接入 `app_update`（仅打开匹配安装包地址，不做静默安装）。
+> 不接入：`app_update`（自动更新安装包）、例程 `routines`、轮播 `banners`、以及附录 B 已下线条目。
 
 ## 一、实现位置
 
@@ -27,10 +27,8 @@
 - 「今日不再显示」由客户端记录：`cloud_popup_seen = {弹窗id: 日期}`，同一天同一条不再弹（保留 30 条）。
 - 实测（2026-11-14）：`popup` 返回 `[]`（后台暂无弹窗公告），应用不会弹窗。
 
-### 3. 更新检查 `app_update`（优先）/ `app_info`（兜底）
-- 优先请求 `app_update?os=win32&arch=x64&version=<当前版本>`：返回 `latest_version` / `has_update` / `page_url` / `download_url` / `matched` / `assets`；有匹配安装包时「前往下载」直接打开安装包地址，否则回退 `page_url`。
-- 旧后端或不支持 `app_update` 时回退 `app_info`；两者都只打开下载地址/更新页，**不做自动下载/安装**。
-- 版本比较忽略 `v` 前缀、按数字段比较；`updated` 信息与 `app_info` 字段兼容。
+### 3. 传统手动更新 `app_info`
+- 启动后后台比对 `latest_version`（忽略 `v` 前缀、按数字段比较），有新版本才提示；提示只提供「前往下载」打开网页（`latest_download_url`，缺省回退 GitHub Releases 页），**不做自动下载/安装**。
 - 可选择「跳过此版本」（`cloud_skip_version`），同一版本不再重复提示。
 - 「设置与关于 → 亿方智云」卡片提供手动「检查更新」，显示云端最新版本；云端无版本记录时提示「已是最新」。
 - 实测（2026-11-14）：`app_info` 返回 `{"id":5,"name":"亿方展台管家","slug":"ict","latest_version":"","latest_release_date":null}`，当前无版本记录 → 不提示更新。

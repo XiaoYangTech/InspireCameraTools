@@ -107,6 +107,23 @@ FEATURE_MAP: dict[str, Feature] = {f.id: f for f in FEATURES}
 #: 固定 ID 顺序元组
 FEATURE_IDS: tuple[str, ...] = tuple(f.id for f in FEATURES)
 
+#: 互斥功能组：同一组内最多选择一个（当前为「去除国产化锁画面」与「为海光加锁画面」）
+EXCLUSIVE_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("disable_freeze", "enable_hygon_freeze"),
+)
+
+
+def exclusive_conflicts(feature_ids) -> list[tuple[str, str]]:
+    """返回所选功能中命中的互斥对；空列表表示可同时应用。"""
+    selected = {str(fid) for fid in (feature_ids or [])}
+    conflicts: list[tuple[str, str]] = []
+    for group in EXCLUSIVE_GROUPS:
+        present = [fid for fid in group if fid in selected]
+        for index, left in enumerate(present):
+            for right in present[index + 1:]:
+                conflicts.append((left, right))
+    return conflicts
+
 
 def get_feature(feature_id: str) -> Feature:
     """按 ID 取功能定义；不存在时抛 ``KeyError``（含中文提示）。"""

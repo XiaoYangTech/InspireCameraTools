@@ -36,7 +36,7 @@ class AutoUpdatePage(BasePage):
     """破坏自动更新页面。"""
 
     title = "破坏自动更新"
-    subtitle = "阻止 EasiCamera 自动升级覆盖已打补丁的文件（计划任务 / 更新器 / 服务 / 缓存）"
+    subtitle = "阻止 EasiCamera 自动升级覆盖已打补丁的文件（只禁用 Updater.exe 关键链路）"
     icon = "autoupdate"
 
     def __init__(self, master: tk.Misc, app) -> None:
@@ -93,9 +93,9 @@ class AutoUpdatePage(BasePage):
 
         hint = tk.Label(
             card.body,
-            text="执行防护会重命名/禁用 EasiCamera 的更新器、禁用相关计划任务并清理更新缓存；"
-            "计划任务只按动作路径匹配当前版本目录内的更新器（Updater 等），"
-            "其它名字带 seewo 的任务仅展示、不修改；「还原」可恢复原状。"
+            text="执行防护只重命名 EasiCamera 版本目录内的 Updater.exe 这一条关键链路，"
+            "让 AutoUpdateService 找不到更新器；不改计划任务、服务、缓存和其它更新器文件，"
+            "其它名字带 seewo 的任务仅展示。「还原」可恢复原状；"
             "若提示权限不足，请右键以管理员身份运行本程序。",
             bg=theme.WHITE,
             fg=theme.MUTED,
@@ -445,15 +445,15 @@ class AutoUpdatePage(BasePage):
         self._run_action(
             "apply",
             "执行防护",
-            "确定要执行自动更新防护吗？\n\n将重命名/禁用 EasiCamera 的更新器，并禁用相关计划任务、"
-            "清理更新缓存。操作可还原，但建议先关闭 EasiCamera。",
+            "确定要执行自动更新防护吗？\n\n只会重命名 EasiCamera 版本目录内的 Updater.exe；"
+            "不修改计划任务/服务/缓存/其它更新器。操作可还原，但建议先关闭 EasiCamera。",
         )
 
     def restore_protection(self) -> None:
         self._run_action(
             "restore",
             "还原防护",
-            "确定要还原自动更新防护吗？\n\n将恢复被重命名的更新器文件并重新启用相关计划任务/服务。",
+            "确定要还原自动更新防护吗？\n\n将恢复被重命名的 Updater.exe；如旧版本曾改动过计划任务/服务，也会一并恢复。",
         )
 
     def _run_action(self, kind: str, label: str, confirm_message: str) -> None:
@@ -467,7 +467,7 @@ class AutoUpdatePage(BasePage):
         if not common.ask_yes_no(self, f"确认{label}？", confirm_message):
             return
         if not common.require_admin(
-            self, f"{label}需要修改 EasiCamera 安装目录与计划任务。", ["--page", self.app._current_key]
+            self, f"{label}需要修改 EasiCamera 安装目录。", ["--page", self.app._current_key]
         ):
             return
         self._set_busy(True, f"正在{label}…")

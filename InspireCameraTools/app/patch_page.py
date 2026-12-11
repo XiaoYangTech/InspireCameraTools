@@ -176,6 +176,9 @@ class PatchPage(BasePage):
         self._backups: list[str] = []
         self._pending_detection: tuple[str | None, bool] | None = None
         self._detect_after: str | None = None
+        self._exclusive_groups: tuple[tuple[str, ...], ...] = (
+            ("disable_freeze", "enable_hygon_freeze"),
+        )
         self._syncing_path = False
         super().__init__(master, app)
 
@@ -311,11 +314,21 @@ class PatchPage(BasePage):
         )
         self._feature_hint.pack(fill="x", side="bottom", pady=(theme.px(8), 0))
 
+    def _on_features_body_configure(self, event: tk.Event) -> None:
+        """功能提示文字按卡片实际宽度换行，避免右侧被裁掉。"""
+        width = max(theme.px(220), int(event.width) - theme.px(8))
+        try:
+            if int(self._feature_hint.cget("wraplength")) != width:
+                self._feature_hint.configure(wraplength=width)
+        except tk.TclError:
+            pass
+
     def _load_feature_defs(self) -> list[Any]:
         """读取功能定义：优先 core.features，失败则使用内置兜底列表。"""
         try:
             from core import features as features_module
 
+            self._exclusive_groups = tuple(getattr(features_module, "EXCLUSIVE_GROUPS", self._exclusive_groups))
             return list(features_module.FEATURES)
         except Exception as exc:  # noqa: BLE001 - 引擎文件缺失时允许降级
             log.warning("core.features 不可用，使用内置功能定义：%s", exc)
@@ -345,7 +358,7 @@ class PatchPage(BasePage):
             cell,
             variable=var,
             bootstyle="round-toggle",
-            command=self._update_count,
+            command=lambda fid=feature.id, value=var: self._on_feature_toggle(fid, value),
             state="disabled",
             cursor="hand2",
         )
@@ -717,6 +730,29 @@ class PatchPage(BasePage):
         for row in self._rows.values():
             if str(row["check"].cget("state")) == "normal":
                 row["var"].set(not row["var"].get())
+        self._enforce_exclusive()
+        self._update_count()
+
+    def _enforce_exclusive(self, keep: str | None = None) -> None:
+        """互斥功能组只保留一个；keep 指定优先保留项（新勾选的那一项）。"""
+        for group in self._exclusive_groups:
+            selected = [fid for fid in group if self._rows.get(fid) and self._rows[fid]["var"].get()]
+            if len(selected) <= 1:
+                continue
+            keep_id = keep if keep in selected else selected[0]
+            for fid in selected:
+                if fid != keep_id:
+                    self._rows[fid]["var"].set(False)
+            try:
+                self._feature_hint.configure(
+                    text="「去除锁画面限制」与「为海光加入锁画面」互斥，已自动取消另一项；两项只能二选一。"
+                )
+            except (tk.TclError, AttributeError):
+                pass
+
+    def _on_feature_toggle(self, feature_id: str, _var) -> None:
+        if self._rows.get(feature_id) and self._rows[feature_id]["var"].get():
+            self._enforce_exclusive(keep=feature_id)
         self._update_count()
 
     def _update_count(self) -> None:
@@ -750,6 +786,19 @@ class PatchPage(BasePage):
         selected = self._selected_ids()
         if not selected:
             common.show_warning(self, "未选择功能", "请至少勾选一个要应用的功能。")
+            return
+        try:
+            from core.features import exclusive_conflicts
+
+            conflicts = exclusive_conflicts(selected)
+        except Exception:  # noqa: BLE001
+            conflicts = []
+        if conflicts:
+            common.show_warning(
+                self,
+                "功能互斥",
+                "「去除兆芯/海光锁画面限制」与「为海光处理器加入锁画面功能」只能二选一，请取消其中一项后再应用。",
+            )
             return
         if not common.require_admin(
             self, "应用补丁需要写入 EasiCamera 安装目录。", ["--page", self.app._current_key]

@@ -40,6 +40,7 @@ from typing import Any, Iterable, Mapping, Optional, Sequence
 
 from . import dotnet_meta
 from .features import (
+    exclusive_conflicts,
     FEATURES,
     FEATURE_IDS,
     FEATURE_MAP,
@@ -1039,6 +1040,7 @@ def _new_patch_plan_item(feature: Feature, available: bool,
 def plan(main_dir: str, feature_ids: Sequence[str]) -> list[PatchPlanItem]:
     """dry-run：不识别版本，按当前文件逐项判断可用性并给出操作说明。"""
     ids = normalize_feature_ids(feature_ids)  # 未知 ID 抛 KeyError
+    conflicted = {fid for pair in exclusive_conflicts(ids) for fid in pair}
     absolute = _normalize_dir(main_dir)
     cache: dict[str, bytes] = {}
     items: dict[str, PatchPlanItem] = {}
@@ -1047,6 +1049,11 @@ def plan(main_dir: str, feature_ids: Sequence[str]) -> list[PatchPlanItem]:
         feature = get_feature(feature_id)
         if absolute is None:
             items[feature_id] = _new_patch_plan_item(feature, False, "安装目录无效或不存在")
+            continue
+        if feature_id in conflicted:
+            items[feature_id] = _new_patch_plan_item(
+                feature, False, "与另一项锁画面补丁互斥（去除锁画面 / 为海光加锁画面只能二选一）"
+            )
             continue
         match = _feature_match(absolute, feature_id, cache)
         if match is None:
@@ -1148,6 +1155,12 @@ def apply_patches(main_dir: str, feature_ids: Sequence[str],
         return PatchResult(False, "功能 ID 无效: %s" % exc)
     if not ids:
         return PatchResult(False, "未选择任何功能")
+    conflicts = exclusive_conflicts(ids)
+    if conflicts:
+        names = []
+        for left, right in conflicts:
+            names.append("%s ↔ %s" % (get_feature(left).name, get_feature(right).name))
+        return PatchResult(False, "功能互斥，不能同时应用：%s（只能二选一）" % "；".join(names))
 
     # ---------- 1. 逐功能按当前文件匹配补丁点（不识别版本） ----------
     cache: dict[str, bytes] = {}

@@ -136,58 +136,69 @@ class TestDetect(FakeInstallTestCase):
         self.assertEqual(by_id["install"]["status"], "shared")
         self.assertIn("updater_file:Updater.exe", by_id)
         self.assertEqual(by_id["updater_file:Updater.exe"]["status"], "active")
-        self.assertEqual(by_id["cache:nginx_download"]["status"], "active")
-        self.assertEqual(by_id["cache:config_ini"]["status"], "active")
-        self.assertEqual(by_id["cache:appdata"]["status"], "active")
+        self.assertTrue(by_id["updater_file:Updater.exe"]["actionable"])
+        # 其它更新器文件 / 缓存只展示，不可操作
+        self.assertFalse(by_id["updater_file:Update_Cam2.exe"]["actionable"])
+        self.assertFalse(by_id["cache:nginx_download"]["actionable"])
         self.assertIn("task:none", by_id)
-        # 共享组件只展示、不可操作
-        shared_items = [item for item in items if item.get("shared")]
-        self.assertTrue(shared_items)
+        self.assertTrue(any(item.get("shared") for item in items))
 
     def test_summarize(self) -> None:
         summary = autoupdate.summarize(autoupdate.detect(self.main_dir))
         self.assertTrue(summary["installed"])
-        self.assertGreaterEqual(summary["active"], 7)
+        self.assertEqual(summary["active"], 1)  # 只有 Updater.exe 可操作
         self.assertFalse(summary["fully_blocked"])
 
 
 class TestApplyRestore(FakeInstallTestCase):
-    def test_apply_blocks_update_chain(self) -> None:
+    def test_apply_blocks_key_link_only(self) -> None:
         result = autoupdate.apply(self.main_dir)
         self.assertTrue(result["ok"], result["message"])
-        self.assertGreaterEqual(result["changed"], 6)
+        self.assertEqual(result["changed"], 1)
 
-        # 更新器全部变成 *.inspire-disabled
+        # 关键链路：Updater.exe 被重命名
+        self.assertFalse(os.path.exists(self.path("Updater.exe")))
+        self.assertTrue(os.path.exists(self.disabled("Updater.exe")))
+        # 其它更新器文件保持原样
         for relative in (
-            "Updater.exe",
             "Update_Cam2.exe",
             "GuardianUpdater.exe",
             "UpdateFix.exe",
             "Main/EasiCamera.UpdateFix.exe",
             "Main/SupportFiles/EasiUpdateSetup.exe",
         ):
-            self.assertFalse(os.path.exists(self.path(relative)), relative)
-            self.assertTrue(os.path.exists(self.disabled(relative)), relative)
-        # 缓存被改名保留（可还原）
-        self.assertFalse(os.path.exists(os.path.join(self.nginx_dir, self.app_key)))
-        self.assertTrue(os.path.exists(os.path.join(self.nginx_dir, self.app_key) + autoupdate.DISABLED_SUFFIX))
-        self.assertFalse(os.path.exists(os.path.join(self.config_dir, self.app_key + ".ini")))
-        self.assertFalse(os.path.exists(self.app_cache))
-        # 状态文件写入
+            self.assertTrue(os.path.exists(self.path(relative)), relative)
+            self.assertFalse(os.path.exists(self.disabled(relative)), relative)
+        # 缓存保持原样
+        self.assertTrue(os.path.exists(os.path.join(self.nginx_dir, self.app_key)))
+        self.assertTrue(os.path.exists(os.path.join(self.config_dir, self.app_key + ".ini")))
+        self.assertTrue(os.path.exists(self.app_cache))
+        # 状态文件写入（供还原）
         self.assertTrue(os.path.isfile(os.path.join(self.state_dir, autoupdate.STATE_FILENAME)))
 
-        # 状态检测：可操作项全部 blocked、汇总 fully_blocked
+        # 唯一可操作项已 blocked
         items = autoupdate.detect(self.main_dir)
         active = [item for item in items if item.get("actionable") and item["status"] == "active"]
         self.assertEqual(active, [])
         self.assertTrue(autoupdate.summarize(items)["fully_blocked"])
 
-    def test_apply_does_not_touch_main_program(self) -> None:
-        autoupdate.apply(self.main_dir)
+    def test_apply_does_not_touch_main_program_or_system_tasks(self) -> None:
+        calls = []
+
+        def fake_run_command(args, timeout=20):
+            calls.append(args)
+            return 0, ""
+
+        with mock.patch.object(autoupdate, "_run_command", side_effect=fake_run_command):
+            result = autoupdate.apply(self.main_dir)
+        self.assertTrue(result["ok"], result["message"])
         for relative in ("Main/EasiCamera.exe", "Main/EasiCameraGuardian.exe",
                          "sweclauncher/sweclauncher.exe", "Update.config"):
             self.assertTrue(os.path.exists(self.path(relative)), relative)
             self.assertFalse(os.path.exists(self.disabled(relative)), relative)
+        # apply 不调用 schtasks / sc / netsh，也不修改计划任务/服务/防火墙
+        dangerous = [args for args in calls if args and args[0].lower().endswith(("schtasks.exe", "sc.exe", "netsh.exe"))]
+        self.assertEqual(dangerous, [])
 
     def test_apply_idempotent(self) -> None:
         first = autoupdate.apply(self.main_dir)
@@ -195,24 +206,21 @@ class TestApplyRestore(FakeInstallTestCase):
         second = autoupdate.apply(self.main_dir)
         self.assertTrue(second["ok"], second["message"])
         self.assertEqual(second["changed"], 0)
-        # 全部是跳过
         self.assertTrue(all(item["skipped"] for item in second["results"]))
 
     def test_restore(self) -> None:
         autoupdate.apply(self.main_dir)
         restore = autoupdate.restore(self.main_dir)
         self.assertTrue(restore["ok"], restore["message"])
-        self.assertGreaterEqual(restore["changed"], 6)
-        for relative in ("Updater.exe", "Update_Cam2.exe", "UpdateFix.exe",
-                         "Main/EasiCamera.UpdateFix.exe", "sweclauncher/sweclauncher.exe"):
-            self.assertTrue(os.path.exists(self.path(relative)), relative)
+        self.assertGreaterEqual(restore["changed"], 1)
+        self.assertTrue(os.path.exists(self.path("Updater.exe")))
+        self.assertFalse(os.path.exists(self.disabled("Updater.exe")))
+        # 缓存/其它文件本来就没改
         self.assertTrue(os.path.exists(os.path.join(self.nginx_dir, self.app_key)))
         self.assertTrue(os.path.exists(os.path.join(self.config_dir, self.app_key + ".ini")))
         self.assertTrue(os.path.exists(self.app_cache))
         self.assertFalse(os.path.exists(os.path.join(self.state_dir, autoupdate.STATE_FILENAME)))
-        # 还原后再次检测：更新能力恢复
-        summary = autoupdate.summarize(autoupdate.detect(self.main_dir))
-        self.assertFalse(summary["fully_blocked"])
+        self.assertFalse(autoupdate.summarize(autoupdate.detect(self.main_dir))["fully_blocked"])
 
     def test_restore_idempotent(self) -> None:
         autoupdate.apply(self.main_dir)
@@ -231,7 +239,7 @@ class TestApplyRestore(FakeInstallTestCase):
         self.assertTrue(failed)
         self.assertTrue(all(item["requires_admin"] for item in failed))
 
-    def test_include_firewall(self) -> None:
+    def test_include_firewall_is_noop(self) -> None:
         calls = []
 
         def fake_run_command(args, timeout=20):
@@ -241,71 +249,7 @@ class TestApplyRestore(FakeInstallTestCase):
         with mock.patch.object(autoupdate, "_run_command", side_effect=fake_run_command):
             result = autoupdate.apply(self.main_dir, include_firewall=True)
         self.assertTrue(result["ok"], result["message"])
-        firewall_calls = [args for args in calls if "advfirewall" in args]
-        self.assertEqual(len(firewall_calls), 2)
-        self.assertIn("rule", firewall_calls[0])
-        self.assertIn("dir=out", firewall_calls[0])
-        state = autoupdate._read_json(os.path.join(self.state_dir, autoupdate.STATE_FILENAME))
-        self.assertEqual(len(state.get("firewall_rules") or []), 2)
-
-
-class TestTaskScoping(FakeInstallTestCase):
-    """计划任务必须按动作路径精确归属，不能因为任务名带 seewo 就修改。"""
-
-    def _tasks(self):
-        return [
-            {"name": "Seewo EasiCamera Updater", "status": "Ready"},
-            {"name": "SeewoBoardService", "status": "Ready"},
-            {"name": "EasiCamera Main", "status": "Ready"},
-            {"name": "Seewo Unrelated Updater", "status": "Ready"},
-        ]
-
-    def _actions(self, main_dir: str, version_dir: str):
-        return {
-            "Seewo EasiCamera Updater": [
-                {"command": os.path.join(version_dir, "Updater.exe"), "arguments": "-task check"}
-            ],
-            "SeewoBoardService": [
-                {"command": r"C:\Program Files\Seewo\SeewoBoard\SeewoBoardService.exe", "arguments": ""}
-            ],
-            "EasiCamera Main": [
-                {"command": os.path.join(main_dir, "EasiCamera.exe"), "arguments": ""}
-            ],
-            "Seewo Unrelated Updater": [
-                {"command": r"C:\Program Files\Seewo\SeewoBoard\Updater.exe", "arguments": ""}
-            ],
-        }
-
-    def test_only_updater_action_is_owned(self) -> None:
-        info = autoupdate._locate(self.main_dir)
-        self.assertIsNotNone(info)
-        with mock.patch.object(autoupdate, "_query_scheduled_tasks", return_value=self._tasks()), mock.patch.object(
-            autoupdate,
-            "_task_actions",
-            side_effect=lambda name: self._actions(self.main_dir, self.version_dir)[name],
-        ):
-            owned, shared = autoupdate._classify_tasks(info)
-        self.assertEqual([task["name"] for task in owned], ["Seewo EasiCamera Updater"])
-        self.assertEqual(
-            sorted(task["name"] for task in shared),
-            sorted(["SeewoBoardService", "EasiCamera Main", "Seewo Unrelated Updater"]),
-        )
-
-    def test_apply_does_not_disable_other_seewo_tasks(self) -> None:
-        tasks = self._tasks()
-        actions = self._actions(self.main_dir, self.version_dir)
-        with mock.patch.object(autoupdate, "_query_scheduled_tasks", return_value=tasks), mock.patch.object(
-            autoupdate, "_task_actions", side_effect=lambda name: actions[name]
-        ), mock.patch.object(autoupdate, "_run_command", return_value=(0, "")) as runner:
-            result = autoupdate.apply(self.main_dir)
-        self.assertTrue(result["ok"], result["message"])
-        change_calls = []
-        for call in runner.call_args_list:
-            args = call.args[0] if call.args else []
-            if isinstance(args, list) and "/change" in args:
-                change_calls.append(args)
-        names = [args[args.index("/change") + 2] for args in change_calls if "/change" in args]
-        self.assertEqual(names, ["Seewo EasiCamera Updater"])
+        self.assertEqual([args for args in calls if "advfirewall" in args], [])
 
 
 if __name__ == "__main__":

@@ -35,7 +35,7 @@ if _TOOLS_DIR not in sys.path:
 
 from core import patch_engine as engine  # noqa: E402
 from core import rules as rules_pkg  # noqa: E402
-from core.features import FEATURE_IDS  # noqa: E402
+from core.features import FEATURE_IDS, exclusive_conflicts  # noqa: E402
 
 # --------------------------------------------------------------------------- #
 # 合成规则夹具（不依赖真实安装包，任何机器上都能跑）
@@ -634,6 +634,31 @@ class TestCli(unittest.TestCase):
 def setUpModule() -> None:
     for name in ("_all_rules", "_get_rules", "_rule_versions"):
         _ORIGINAL_ENGINE_FUNCS[name] = getattr(engine, name)
+
+
+class ExclusiveFeatureTests(unittest.TestCase):
+    """去除国产化锁画面 / 为海光加锁画面 必须互斥。"""
+
+    def test_conflict_helper(self) -> None:
+        self.assertEqual(exclusive_conflicts(["disable_freeze"]), [])
+        self.assertEqual(
+            exclusive_conflicts(["disable_freeze", "enable_hygon_freeze"]),
+            [("disable_freeze", "enable_hygon_freeze")],
+        )
+
+    def test_apply_rejects_both(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = engine.apply_patches(tmp, ["disable_freeze", "enable_hygon_freeze"])
+        self.assertFalse(result.ok)
+        self.assertIn("互斥", result.message)
+
+    def test_plan_marks_both_unavailable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            items = engine.plan(tmp, ["disable_freeze", "enable_hygon_freeze"])
+        self.assertEqual({item.feature.id for item in items}, {"disable_freeze", "enable_hygon_freeze"})
+        for item in items:
+            self.assertFalse(item.available)
+            self.assertIn("互斥", item.reason)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
