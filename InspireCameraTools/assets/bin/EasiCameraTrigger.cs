@@ -22,6 +22,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Reflection;
 using System.Runtime.Remoting;
 using System.Runtime.Remoting.Channels;
 using System.Runtime.Remoting.Channels.Ipc;
@@ -630,21 +632,25 @@ namespace InspireCameraTools
             }
             if (error == null)
             {
-                // 本 exe 自身承载代理类型：Remoting 按程序集限定名解析类型时，
-                // 对当前可执行文件（Version=0.0.0.0）可能解析不到，这里显式兜底。
-                AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e)
-                {
-                    if (e.Name != null && e.Name.StartsWith("EasiCameraTrigger", StringComparison.OrdinalIgnoreCase))
-                        return typeof(Program).Assembly;
-                    return null;
-                };
                 try
                 {
                     string url = "Ipc://" + RemotingPort + "/" + RemotingObject;
-                    object remote = Activator.GetObject(typeof(EasiCamera.Communication.Remoting.RemotingNotifyCamera), url);
-                    EasiCamera.Communication.Remoting.RemotingNotifyCamera proxy =
-                        (EasiCamera.Communication.Remoting.RemotingNotifyCamera)remote;
-                    ok = proxy.Notify(pid, vid, message);
+                    // 代理类型放在内嵌的 EasiCameraRemotingProxy.dll 资源里，运行时加载，
+                    // 不依赖磁盘 DLL，也不依赖当前 exe 的类型解析。
+                    Assembly proxyAsm = LoadProxyAssembly();
+                    Type proxyType = proxyAsm.GetType("EasiCamera.Communication.Remoting.RemotingNotifyCamera", true);
+                    MethodInfo notify = proxyType.GetMethod(
+                        "Notify", new Type[] { typeof(int), typeof(int), typeof(string) });
+                    if (notify == null) throw new MissingMethodException("RemotingNotifyCamera.Notify");
+                    object remote = Activator.GetObject(proxyType, url);
+                    try
+                    {
+                        ok = (bool)notify.Invoke(remote, new object[] { pid, vid, message });
+                    }
+                    catch (TargetInvocationException tie)
+                    {
+                        throw tie.InnerException ?? tie;
+                    }
                 }
                 catch (RemotingException ex)
                 {
@@ -663,6 +669,29 @@ namespace InspireCameraTools
             sb.Append('}');
             Console.WriteLine(sb.ToString());
             return ok ? 0 : 3;
+        }
+
+        private static Assembly LoadProxyAssembly()
+        {
+            Assembly self = Assembly.GetExecutingAssembly();
+            using (Stream stream = self.GetManifestResourceStream("EasiCameraRemotingProxy.dll"))
+            {
+                if (stream != null)
+                {
+                    byte[] bytes = new byte[stream.Length];
+                    int offset = 0;
+                    while (offset < bytes.Length)
+                    {
+                        int read = stream.Read(bytes, offset, bytes.Length - offset);
+                        if (read <= 0) break;
+                        offset += read;
+                    }
+                    if (offset == bytes.Length) return Assembly.Load(bytes);
+                }
+            }
+            string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "EasiCameraRemotingProxy.dll");
+            if (File.Exists(file)) return Assembly.LoadFrom(file);
+            throw new FileNotFoundException("EasiCameraRemotingProxy.dll not embedded or beside exe");
         }
 
         // ------------------------------------------------------------- utilities
