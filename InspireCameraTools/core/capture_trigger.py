@@ -128,16 +128,24 @@ def _compile_to(target_dir: Path) -> Path:
     wpf = csc.parent / "WPF"
     target_dir.mkdir(parents=True, exist_ok=True)
     helper_exe = target_dir / HELPER_EXE
-    # 把 Remoting 代理类型直接编进 exe，避免单独 DLL 丢失/被拦截时出现“无法加载类型”
+    proxy_dll = target_dir / PROXY_DLL
+    _run_compile(
+        [
+            str(csc), "/nologo", "/target:library", "/platform:anycpu", "/optimize+",
+            f"/out:{proxy_dll}", str(src_dir / PROXY_SRC),
+        ]
+    )
+    # 代理 DLL 作为资源嵌进 exe，运行时用 Assembly.Load(byte[]) 加载；
+    # 不依赖磁盘 DLL，也不让 Remoting 去加载 exe 自身的类型。
     _run_compile(
         [
             str(csc), "/nologo", "/target:exe", "/platform:anycpu", "/optimize+",
             f"/r:{wpf / 'UIAutomationClient.dll'}",
             f"/r:{wpf / 'UIAutomationTypes.dll'}",
             f"/r:{wpf / 'WindowsBase.dll'}",
+            f"/resource:{proxy_dll}",
             f"/out:{helper_exe}",
             str(src_dir / HELPER_SRC),
-            str(src_dir / PROXY_SRC),
         ]
     )
     return helper_exe

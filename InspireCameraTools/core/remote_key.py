@@ -701,6 +701,16 @@ def refresh_runtime_state(state: RemoteKeyState) -> RemoteKeyState:
     return state
 
 
+def _is_transient_remoting_error(message: str) -> bool:
+    """EasiCamera 切到照片/返回实时画面时 Remoting 对象会短暂重建，值得重试。"""
+    text = (message or "").lower()
+    hints = (
+        "无法加载类型", "目标类型", "remoting", "ipc", "连接", "通道",
+        "激活", "对象", "找不到指定的文件", "服务器", "server",
+    )
+    return any(hint in text for hint in hints)
+
+
 def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.5, confirm: bool = True,
                     state: RemoteKeyState | None = None) -> capture_trigger.TriggerResult:
     """通过 EasiCamera 内部通道模拟机身拍照键（Key5），并确认照片真的落盘。"""
@@ -755,6 +765,25 @@ def trigger_capture(timeout: float | None = None, confirm_timeout: float = 0.5, 
         if data.get("ok"):
             accepted += 1
         else:
+            last_error = str(data.get("error") or data.get("message") or last_error)
+    if not accepted and state.bridge:
+        # 点开照片/返回实时画面时 EasiCamera 的 Remoting 对象可能短暂重建；
+        # 每次重试都会启动一个新的助手进程，等对象恢复后即可成功。
+        for retry in range(1, 4):
+            if not _is_transient_remoting_error(last_error):
+                break
+            delay = (0.35, 0.7, 1.0)[retry - 1]
+            log.info("Key5 失败重试 %d/3（%.2fs 后）：%s", retry, delay, last_error)
+            time.sleep(delay)
+            data = capture_trigger.remoting_notify(
+                3921, 8183, "Key5", timeout=timeout or capture_trigger.DEFAULT_TIMEOUT
+            )
+            attempts.append({"pid": 3921, "vid": 8183, "model": "通用拍照桥", "retry": retry,
+                             "ok": bool(data.get("ok"))})
+            if data.get("ok"):
+                accepted = 1
+                last_error = ""
+                break
             last_error = str(data.get("error") or data.get("message") or last_error)
     log.info("Key5 通知完成：accepted=%d 用时 %.2fs", accepted, time.monotonic() - started)
     if not accepted:
