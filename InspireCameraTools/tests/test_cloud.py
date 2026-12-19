@@ -132,5 +132,43 @@ class RequestTests(unittest.TestCase):
             self.assertIsNone(cloud.get_popup())
 
 
+
+class UpdateDetailTests(unittest.TestCase):
+    """手动检查更新必须按亿方智云最新版本判断，并区分“已是最新/有更新/请求失败”。"""
+
+    def test_update_when_cloud_newer(self) -> None:
+        info = {"latest_version": "v1.0.5", "latest_release_date": "2026-12-15"}
+        with mock.patch.object(cloud, "get_app_info", return_value=info):
+            detail = cloud.check_update_detail("1.0.4")
+        self.assertEqual(detail["status"], "update")
+        self.assertEqual(detail["latest"], "v1.0.5")
+        self.assertEqual(detail["info"], info)
+
+    def test_latest_when_same_or_older_cloud(self) -> None:
+        info = {"latest_version": "v1.0.5"}
+        with mock.patch.object(cloud, "get_app_info", return_value=info):
+            detail = cloud.check_update_detail("1.0.5")
+        self.assertEqual(detail["status"], "latest")
+        self.assertEqual(detail["current"], "1.0.5")
+        self.assertEqual(detail["latest"], "v1.0.5")
+
+    def test_no_version_record(self) -> None:
+        with mock.patch.object(cloud, "get_app_info", return_value={"latest_version": ""}):
+            detail = cloud.check_update_detail("1.0.5")
+        self.assertEqual(detail["status"], "no_version")
+
+    def test_network_failure_is_error_not_latest(self) -> None:
+        with mock.patch.object(cloud, "get_app_info", return_value=None), mock.patch.object(
+            cloud, "last_error", return_value="HTTP 503"
+        ):
+            detail = cloud.check_update_detail("1.0.4")
+        self.assertEqual(detail["status"], "error")
+        self.assertIn("HTTP 503", detail["error"])
+
+    def test_request_exception_records_reason(self) -> None:
+        with mock.patch.object(cloud.requests, "get", side_effect=OSError("network down")):
+            self.assertIsNone(cloud.get_app_info())
+        self.assertIn("network down", cloud.last_error())
+
 if __name__ == "__main__":
     unittest.main()

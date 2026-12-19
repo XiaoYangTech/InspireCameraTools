@@ -62,40 +62,64 @@ _HEADERS = {
     "User-Agent": f"{settings.APP_NAME}/{settings.APP_VERSION} (Windows; YF-Cloud)",
 }
 
+#: 最近一次云请求的失败原因（按线程隔离，避免后台上报线程覆盖手动检查的错误）
+_ERROR_LOCAL = threading.local()
+
+
+def last_error() -> str:
+    """返回当前线程最近一次云请求的失败原因（仅用于界面提示/诊断，不抛异常）。"""
+    return str(getattr(_ERROR_LOCAL, "message", "") or "")
+
 
 # ---------------------------------------------------------------------------
 # 基础请求
 # ---------------------------------------------------------------------------
 def _json_request(route: str, params: dict | None = None, body: dict | None = None) -> dict | None:
-    """请求 ``?route=...``；成功返回 ``data``，失败返回 None（全部静默降级）。"""
+    """请求 ``?route=...``；成功返回 ``data``，失败返回 None（全部静默降级）。
+
+    失败原因记录在 ``last_error()`` 中，调用方（例如手动检查更新）可以区分
+    “云端没有新版本”和“请求失败”；自动上报/弹窗仍按原逻辑静默忽略。
+    """
     if requests is None:
+        _ERROR_LOCAL.message = "缺少 requests 依赖"
         return None
     query = {"route": route}
     if params:
         query.update({k: v for k, v in params.items() if v is not None})
-    try:
-        if body is None:
-            resp = requests.get(BASE_URL, params=query, headers=_HEADERS, timeout=TIMEOUT)
-        else:
-            resp = requests.post(BASE_URL, params=query, json=body, headers=_HEADERS, timeout=TIMEOUT)
-    except Exception as exc:  # noqa: BLE001 - 网络异常静默忽略
-        log.debug("云接口 %s 请求失败：%s", route, exc)
-        return None
-    if resp.status_code != 200:
-        # 404 是网关页面（应用不存在/入口缺失），其它错误一般也是 JSON；都不影响主功能
-        log.debug("云接口 %s HTTP %s", route, resp.status_code)
-        return None
-    try:
-        payload = resp.json()
-    except ValueError:
-        log.debug("云接口 %s 返回非 JSON（HTTP %s）", route, resp.status_code)
-        return None
-    if not isinstance(payload, dict) or not payload.get("ok"):
-        error = payload.get("error") if isinstance(payload, dict) else None
-        log.debug("云接口 %s 返回失败：%s", route, error)
-        return None
-    return payload.get("data")
-
+    error = ""
+    for attempt in range(2):
+        try:
+            if body is None:
+                resp = requests.get(BASE_URL, params=query, headers=_HEADERS, timeout=TIMEOUT)
+            else:
+                resp = requests.post(BASE_URL, params=query, json=body, headers=_HEADERS, timeout=TIMEOUT)
+        except Exception as exc:  # noqa: BLE001 - 网络异常静默忽略
+            error = f"{type(exc).__name__}: {exc}"
+            log.debug("云接口 %s 请求失败（第 %d 次）：%s", route, attempt + 1, exc)
+            continue
+        if resp.status_code != 200:
+            # 404 是网关页面（应用不存在/入口缺失），其它错误一般也是 JSON；都不影响主功能
+            error = f"HTTP {resp.status_code}"
+            log.debug("云接口 %s HTTP %s", route, resp.status_code)
+            break
+        try:
+            payload = resp.json()
+        except ValueError:
+            error = "返回非 JSON 响应"
+            log.debug("云接口 %s 返回非 JSON（HTTP %s）", route, resp.status_code)
+            break
+        if not isinstance(payload, dict) or not payload.get("ok"):
+            err = payload.get("error") if isinstance(payload, dict) else None
+            if isinstance(err, dict):
+                error = str(err.get("message") or err.get("code") or "接口返回失败")
+            else:
+                error = str(err or "接口返回失败")
+            log.debug("云接口 %s 返回失败：%s", route, err)
+            break
+        _ERROR_LOCAL.message = ""
+        return payload.get("data")
+    _ERROR_LOCAL.message = error or "请求失败"
+    return None
 
 # ---------------------------------------------------------------------------
 # 匿名上报
@@ -253,16 +277,35 @@ def get_app_info() -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def check_update(current_version: str | None = None) -> dict | None:
-    """检查是否有新版本；有则返回 app_info 数据，无/失败返回 None。"""
-    current = current_version or settings.APP_VERSION
+def check_update_detail(current_version: str | None = None) -> dict:
+    """检查更新并返回可区分的状态（界面用，避免把网络失败说成已是最新）。
+
+    状态：``update``（有新版）/ ``latest``（已是最新）/ ``no_version``（云端暂无版本记录）
+    / ``error``（请求失败，error 字段带原因）。比较基准始终是亿方智云 ``app_info`` 的
+    ``latest_version`` 与本地 ``current_version``。
+    """
+    current = str(current_version or settings.APP_VERSION).strip()
     info = get_app_info()
-    if not info:
-        return None
+    if info is None:
+        return {
+            "status": "error",
+            "current": current,
+            "latest": "",
+            "error": last_error() or "无法连接亿方智云",
+            "info": None,
+        }
     latest = str(info.get("latest_version") or "").strip()
-    if latest and is_newer(latest, current):
-        return info
-    return None
+    if not latest:
+        return {"status": "no_version", "current": current, "latest": "", "error": "", "info": info}
+    if is_newer(latest, current):
+        return {"status": "update", "current": current, "latest": latest, "error": "", "info": info}
+    return {"status": "latest", "current": current, "latest": latest, "error": "", "info": info}
+
+
+def check_update(current_version: str | None = None) -> dict | None:
+    """检查是否有新版本；有则返回 app_info 数据，无/失败返回 None（兼容旧调用）。"""
+    detail = check_update_detail(current_version)
+    return detail["info"] if detail["status"] == "update" else None
 
 
 def update_download_url(info: dict | None) -> str:

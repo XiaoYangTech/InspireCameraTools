@@ -305,10 +305,10 @@ class SettingsPage(BasePage):
             pass
 
         def _worker() -> None:
-            info = None
+            detail = None
             error = ""
             try:
-                info = cloud.check_update()
+                detail = cloud.check_update_detail()
             except Exception as exc:  # noqa: BLE001
                 error = f"{exc.__class__.__name__}: {exc}"
 
@@ -317,8 +317,12 @@ class SettingsPage(BasePage):
                     self._check_update_button.configure(state="normal")
                 except tk.TclError:
                     pass
-                if info:
-                    latest = str(info.get("latest_version") or "")
+                status = str((detail or {}).get("status") or "error")
+                latest = str((detail or {}).get("latest") or "")
+                current = str((detail or {}).get("current") or settings.APP_VERSION)
+                reason = str((detail or {}).get("error") or error or "")
+                if status == "update":
+                    info = (detail or {}).get("info") or {}
                     try:
                         self._cloud_values["latest"].configure(
                             text=f"{latest}（{info.get('latest_release_date') or '日期未知'}）", fg=theme.SUCCESS
@@ -326,22 +330,38 @@ class SettingsPage(BasePage):
                     except tk.TclError:
                         pass
                     self.app._handle_cloud_update(info)
-                else:
+                elif status == "latest":
                     try:
                         self._cloud_values["latest"].configure(
-                            text=f"{settings.APP_VERSION}（已是最新）", fg=theme.MUTED
+                            text=f"{latest}（已是最新，当前 v{current}）", fg=theme.MUTED
                         )
                     except tk.TclError:
                         pass
-                    if error:
-                        common.show_warning(self, "检查更新失败", f"暂时无法连接亿方智云：{error}")
-                    else:
-                        common.show_info(
-                            self,
-                            "检查更新",
-                            f"当前已是最新版本 v{settings.APP_VERSION}。\n"
-                            "（如果云端还没有发布版本记录，也会显示为已是最新。）",
-                        )
+                    common.show_info(
+                        self,
+                        "检查更新",
+                        f"当前已是最新版本。\n\n本地版本：v{current}\n亿方智云最新：{latest}",
+                    )
+                elif status == "no_version":
+                    try:
+                        self._cloud_values["latest"].configure(text="云端暂无版本记录", fg=theme.MUTED)
+                    except tk.TclError:
+                        pass
+                    common.show_info(
+                        self,
+                        "检查更新",
+                        "亿方智云尚未配置版本记录，暂时无法判断是否有新版本。\n请稍后重试或前往发布页查看。",
+                    )
+                else:
+                    try:
+                        self._cloud_values["latest"].configure(text="检查失败", fg=theme.WARNING)
+                    except tk.TclError:
+                        pass
+                    common.show_warning(
+                        self,
+                        "检查更新失败",
+                        "无法从亿方智云获取版本信息：\n%s\n\n请检查网络连接后重试；本次并不代表已是最新版本。" % (reason or "未知错误"),
+                    )
 
             common.post_ui(self, _report)
 
